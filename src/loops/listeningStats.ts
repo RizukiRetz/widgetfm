@@ -438,7 +438,6 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         Math.abs(live.startTs - prevLiveStartTs) > 5_000;
       const periodicRefresh =
         !isNewTrack &&
-        nowPlaying === "Now Playing" &&
         now - lastNpCountFetch >= LS_SLOW_INTERVAL_MS;
 
       const shouldRefreshCount =
