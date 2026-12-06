@@ -212,6 +212,8 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
   let prevNpCountKey = "";
   let cachedNpCount = "";
   let cachedNpCountVal = -1;
+  let lastNpCountFetch = 0;
+  let prevLiveStartTs: number | null = null;
 
   let prevArtKey = "";
   let prevLiveUrl: string | null = null;
@@ -273,6 +275,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         artist: string | null;
         spId: string | null;
         artistId: string | null;
+        startTs: number | null;
       } | null = null;
 
       if (USER_ID) {
@@ -286,6 +289,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
             artist: lan.artist,
             spId: lan.trackId,
             artistId: null,
+            startTs: lan.startTs,
           };
           if (lan.artUrl && lan.artUrl !== prevLiveUrl) {
             console.log("[LS] bannerwidgettop: Lanyard");
@@ -301,6 +305,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
               artist: sp.artist,
               spId: sp.trackId,
               artistId: sp.artistId,
+              startTs: null,
             };
             if (sp.artUrl && sp.artUrl !== prevLiveUrl) {
               console.log(`[LS] Now Playing: Spotify → ${sp.song}`);
@@ -321,6 +326,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
             artist: sp.artist,
             spId: sp.trackId,
             artistId: sp.artistId,
+            startTs: null,
           };
         } else {
           nowPlaying = "Last Played";
@@ -416,11 +422,34 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         fixedBannerUrl = `https://wsrv.nl/?url=${fixedBannerUrl.replace(/^https?:\/\//i, "")}&output=jpg&q=85`;
       }
 
-      // 6. npcount (5-layer Spotify Track ID resolution + auto re-check on count === 0)
+      // 6. npcount (5-layer Spotify Track ID resolution + replay/on-repeat refresh E7)
+      // Re-fetches when:
+      //  - track changes, OR
+      //  - Lanyard start timestamp advances (same song restarted on repeat), OR
+      //  - every LS_SLOW_INTERVAL_MS (60s) while Now Playing (catches stats.fm sync delay), OR
+      //  - previous count was 0 and stats.fm trackId just appeared.
       const npCountKey = `${displayTrack}::${displayArtist}::${effectiveSpId ?? ""}`;
+      const isNewTrack = npCountKey !== prevNpCountKey;
+      const replayedOnRepeat =
+        !isNewTrack &&
+        live?.startTs !== null &&
+        live?.startTs !== undefined &&
+        prevLiveStartTs !== null &&
+        Math.abs(live.startTs - prevLiveStartTs) > 5_000;
+      const periodicRefresh =
+        !isNewTrack &&
+        nowPlaying === "Now Playing" &&
+        now - lastNpCountFetch >= LS_SLOW_INTERVAL_MS;
+
       const shouldRefreshCount =
-        npCountKey !== prevNpCountKey ||
+        isNewTrack ||
+        replayedOnRepeat ||
+        periodicRefresh ||
         (cachedNpCountVal === 0 && sameAsSf && sf.trackId !== null);
+
+      if (live?.startTs) {
+        prevLiveStartTs = live.startTs;
+      }
 
       if (shouldRefreshCount) {
         const count = await getTrackPlayCount({
@@ -428,13 +457,20 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           title: displayTrack,
           artist: effectivePrimaryArtist,
           spotifyTrackId: effectiveSpId,
+          forceRefresh: replayedOnRepeat || periodicRefresh,
         });
         const scrobbleAlbum = sameAsSf ? stripExplicit(sf.album) : "";
         const albumTitle = activeOverride?.album || scrobbleAlbum;
-        cachedNpCount = formatNpCount(count, albumTitle, displayTrack);
+        const nextNpCount = formatNpCount(count, albumTitle, displayTrack);
+        const countChanged = nextNpCount !== cachedNpCount;
+
+        cachedNpCount = nextNpCount;
         cachedNpCountVal = count;
         prevNpCountKey = npCountKey;
-        console.log(`[LS] npcount: ${cachedNpCount}`);
+        lastNpCountFetch = now;
+        if (isNewTrack || countChanged) {
+          console.log(`[LS] npcount: ${cachedNpCount}`);
+        }
       }
 
       // 7. Artist image (bannermini) — non-blocking DB lookup + background fetch (E6, §4.6)

@@ -8,6 +8,7 @@ export interface LanyardPresence {
   song: string | null;
   artist: string | null;
   trackId: string | null;
+  startTs: number | null;
 }
 
 /**
@@ -54,8 +55,13 @@ export async function getLanyardPresence(
           .join(", ")
       : null;
 
+    const startTs =
+      typeof sp.timestamps?.start === "number" && sp.timestamps.start > 0
+        ? sp.timestamps.start
+        : null;
+
     if (!song) return null;
-    return { artUrl, album, song, artist, trackId };
+    return { artUrl, album, song, artist, trackId, startTs };
   } catch (err) {
     console.warn(`[Lanyard] Error: ${(err as Error)?.message ?? err}`);
     return null;
