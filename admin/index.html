@@ -82,17 +82,19 @@
       flex-direction: column;
       gap: 8px;
     }
-    input[type="text"], input[type="url"], textarea {
+    input[type="text"], input[type="url"], input[type="number"], select, textarea {
       width: 100%;
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 8px 10px;
+      padding: 7px 10px;
       font: inherit;
       outline: none;
     }
-    input:focus, textarea:focus { border-color: var(--accent); }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
 
     .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
     .tab {
@@ -243,13 +245,13 @@
     }
     .toast.show { display: block; }
     .muted { color: var(--muted); }
-    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 
     /* ── Modals ─────────────────────────────────────────────────────────────── */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(5, 7, 12, 0.74);
+      background: rgba(5, 7, 12, 0.76);
       backdrop-filter: blur(4px);
       display: none;
       align-items: center;
@@ -263,19 +265,18 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       width: 100%;
-      max-width: 680px;
-      max-height: 90vh;
+      max-width: 860px;
+      max-height: 92vh;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.6);
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
       overflow: hidden;
     }
-    .modal.modal-sm { max-width: 540px; }
     .modal-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 14px 18px;
+      padding: 13px 18px;
       border-bottom: 1px solid var(--border);
       background: var(--panel2);
     }
@@ -291,7 +292,7 @@
     }
     .modal-close:hover { color: var(--text); }
     .modal-body {
-      padding: 18px;
+      padding: 16px 18px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -307,26 +308,31 @@
       background: var(--panel2);
     }
     .field-label {
-      display: block;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       font-size: 12px;
       font-weight: 600;
       color: var(--muted);
-      margin-bottom: 6px;
+      margin-bottom: 5px;
     }
+    .field-label a { color: #8ea1ff; text-decoration: none; font-weight: 500; }
+    .field-label a:hover { text-decoration: underline; }
     .mono-textarea {
       font-family: ui-monospace, Consolas, Menlo, monospace;
       font-size: 12px;
-      line-height: 1.5;
+      line-height: 1.45;
       word-break: break-all;
       resize: vertical;
     }
+
     .edit-modal-grid {
       display: grid;
-      grid-template-columns: 210px 1fr;
-      gap: 16px;
+      grid-template-columns: 260px 1fr;
+      gap: 18px;
       align-items: start;
     }
-    @media (max-width: 620px) {
+    @media (max-width: 720px) {
       .edit-modal-grid { grid-template-columns: 1fr; }
     }
     .preview-col {
@@ -334,14 +340,16 @@
       flex-direction: column;
       gap: 8px;
       align-items: center;
+      position: sticky;
+      top: 0;
     }
     .preview-box {
-      width: 210px;
-      height: 210px;
+      width: 260px;
+      height: 260px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background:
-        repeating-conic-gradient(#13161f 0% 25%, #0c0e14 0% 50%) 50% / 16px 16px;
+        repeating-conic-gradient(#141722 0% 25%, #0c0e14 0% 50%) 50% / 16px 16px;
       overflow: hidden;
       display: flex;
       align-items: center;
@@ -349,16 +357,18 @@
       position: relative;
     }
     .preview-box img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
       display: block;
     }
     .preview-placeholder {
       color: var(--muted);
       font-size: 12px;
       text-align: center;
-      padding: 12px;
+      padding: 14px;
     }
     .preview-meta {
       width: 100%;
@@ -370,60 +380,203 @@
     }
     .preview-meta a { color: #8ea1ff; text-decoration: none; }
     .preview-meta a:hover { text-decoration: underline; }
-    .crop-pills {
+    .preview-hint {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.35;
+    }
+
+    /* ── wsrv.nl Options Panel ──────────────────────────────────────────────── */
+    .wsrv-panel {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .wsrv-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .wsrv-toggle {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .wsrv-docs-link { font-size: 11px; color: #8ea1ff; text-decoration: none; }
+    .wsrv-docs-link:hover { text-decoration: underline; }
+    .wsrv-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .wsrv-controls.disabled {
+      display: none;
+    }
+    .wsrv-section-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .pill-row {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      margin-top: 8px;
+      gap: 5px;
     }
-    .crop-pills span { font-size: 11px; color: var(--muted); }
-    .crop-pill {
-      padding: 3px 8px;
+    .pill-btn {
+      padding: 3px 9px;
       font-size: 11px;
       border-radius: 999px;
-      background: var(--bg);
-    }
-    .crop-pill.active {
-      border-color: var(--accent);
-      color: #a5b4fc;
-      background: rgba(88, 101, 242, 0.16);
-    }
-    .preview-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .preview-strip-item {
-      width: 72px;
-      height: 72px;
-      border-radius: 6px;
+      background: var(--panel);
       border: 1px solid var(--border);
-      background: #0a0c10;
-      overflow: hidden;
-      position: relative;
+      color: var(--muted);
     }
-    .preview-strip-item img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
+    .pill-btn:hover { color: var(--text); border-color: #535c75; }
+    .pill-btn.active {
+      background: rgba(88, 101, 242, 0.22);
+      border-color: var(--accent);
+      color: #c5ceff;
+      font-weight: 600;
+    }
+    .wsrv-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .wsrv-row-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+    @media (max-width: 540px) {
+      .wsrv-row-2, .wsrv-row-3 { grid-template-columns: 1fr; }
+    }
+    .size-inputs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+    .size-inputs input[type="number"] {
+      width: 82px;
+      padding: 5px 8px;
+      font-size: 12px;
+    }
+    .mini-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 3px;
       display: block;
     }
-    .preview-strip-item.broken {
-      border-color: var(--red);
+    .wsrv-controls select, .wsrv-controls input[type="text"], .wsrv-controls input[type="number"] {
+      padding: 5px 8px;
+      font-size: 12px;
     }
-    .preview-strip-item.broken::after {
-      content: "ERR";
-      position: absolute;
-      inset: 0;
+    .focal-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .focal-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .wsrv-more {
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    .wsrv-more summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--muted);
+      user-select: none;
+    }
+    .wsrv-more summary:hover { color: var(--text); }
+    .wsrv-more-body {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* ── Add Manual Multi-Preview Grid ─────────────────────────────────────── */
+    .add-preview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+      gap: 10px;
+    }
+    .add-preview-grid.single {
+      grid-template-columns: 200px;
+    }
+    .add-preview-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .add-preview-thumb {
+      aspect-ratio: 1 / 1;
+      background:
+        repeating-conic-gradient(#141722 0% 25%, #0c0e14 0% 50%) 50% / 14px 14px;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: rgba(237, 66, 69, 0.25);
-      color: #ff999b;
-      font-size: 11px;
-      font-weight: 700;
+      overflow: hidden;
+      position: relative;
+    }
+    .add-preview-thumb img {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      display: block;
+    }
+    .add-preview-foot {
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .add-preview-foot a { color: #8ea1ff; text-decoration: none; }
+    .add-preview-foot a:hover { text-decoration: underline; }
+    .add-url-preview {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 10px;
+      color: var(--muted);
+      word-break: break-all;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      max-height: 64px;
+      overflow-y: auto;
     }
   </style>
 </head>
@@ -450,7 +603,7 @@
 
     <main id="mainPanel" class="main">
       <div class="card muted">
-        Select an artist from the sidebar to view thumbnails, blacklist bad images by hash, paste manual URLs, check 404s, or re-fetch from Last.fm / Spotify / AudioDB.
+        Select an artist from the sidebar to view thumbnails, blacklist bad images by hash, add manual URLs with wsrv.nl options, check 404s, or re-fetch from Last.fm / Spotify / AudioDB.
       </div>
     </main>
   </div>
@@ -465,7 +618,7 @@
       <div class="modal-body">
         <div class="edit-modal-grid">
           <div class="preview-col">
-            <div class="preview-box" id="editPreviewBox">
+            <div class="preview-box">
               <img id="editPreviewImg" alt="Preview" style="display:none;" />
               <div id="editPreviewPlaceholder" class="preview-placeholder">No valid URL</div>
             </div>
@@ -473,25 +626,20 @@
               <span id="editPreviewStatus" class="badge">Idle</span>
               <a id="editPreviewLink" href="#" target="_blank" rel="noreferrer" style="display:none;">Open ↗</a>
             </div>
+            <div class="preview-hint">Preview only — not saved until you click <strong>Save URL</strong>.</div>
+            <div id="editHashMeta" class="muted" style="font-size:11px;word-break:break-all;text-align:center;"></div>
           </div>
 
-          <div>
-            <label class="field-label" for="editUrlTextarea">Image URL</label>
-            <textarea id="editUrlTextarea" class="mono-textarea" rows="5" placeholder="https://…"></textarea>
-
-            <div class="check-row">
-              <label><input id="editWrapWsrvChk" type="checkbox" /> Wrap with wsrv.nl (300×300 square crop)</label>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <label class="field-label" for="editUrlTextarea">
+                <span>Resulting Image URL</span>
+                <span class="muted" style="font-weight:400;">Editable directly or via wsrv.nl options below</span>
+              </label>
+              <textarea id="editUrlTextarea" class="mono-textarea" rows="3" placeholder="https://…"></textarea>
             </div>
 
-            <div id="editWsrvCropRow" class="crop-pills" style="display:none;">
-              <span>Crop focus:</span>
-              <button type="button" class="crop-pill" data-crop="entropy">entropy</button>
-              <button type="button" class="crop-pill" data-crop="attention">attention</button>
-              <button type="button" class="crop-pill" data-crop="top">top</button>
-              <button type="button" class="crop-pill" data-crop="center">center</button>
-            </div>
-
-            <div id="editHashMeta" class="muted" style="font-size:11px;margin-top:10px;"></div>
+            <div id="editWsrvMount"></div>
           </div>
         </div>
       </div>
@@ -503,32 +651,44 @@
     </div>
   </div>
 
-  <!-- Add New Artist Manually Modal -->
-  <div id="addArtistModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addArtistTitle">
-    <div class="modal modal-sm">
+  <!-- Add Manual Artist / Image(s) Modal -->
+  <div id="addManualModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addManualTitle">
+    <div class="modal">
       <div class="modal-header">
-        <h3 id="addArtistTitle">Add Artist Manually</h3>
-        <button type="button" class="modal-close" data-close-modal="addArtistModal" aria-label="Close">&times;</button>
+        <h3 id="addManualTitle">Add Artist / Image(s) Manually</h3>
+        <button type="button" class="modal-close" data-close-modal="addManualModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div>
-          <label class="field-label" for="newArtistNameInput">Artist Name</label>
+          <label class="field-label" for="newArtistNameInput">
+            <span>Artist Name</span>
+            <span id="newArtistKeyPreview" class="muted" style="font-weight:400;"></span>
+          </label>
           <input id="newArtistNameInput" type="text" placeholder="e.g. Holly Humberstone" autocomplete="off" />
-          <div id="newArtistKeyPreview" class="muted" style="font-size:11px;margin-top:5px;"></div>
         </div>
 
         <div>
-          <label class="field-label" for="newArtistUrlsTextarea">Image URL(s) <span class="muted" style="font-weight:400;">(optional — one per line)</span></label>
-          <textarea id="newArtistUrlsTextarea" class="mono-textarea" rows="4" placeholder="Paste one or more https:// image URLs (one per line)…&#10;Leave empty to open artist page &amp; Re-fetch Pool."></textarea>
-          <div class="check-row">
-            <label><input id="newArtistWrapWsrvChk" type="checkbox" /> Crop 300×300 via wsrv.nl</label>
+          <label class="field-label" for="newArtistUrlsTextarea">
+            <span>Source Image URL(s)</span>
+            <span class="muted" style="font-weight:400;">One URL per line (optional if just opening an artist)</span>
+          </label>
+          <textarea id="newArtistUrlsTextarea" class="mono-textarea" rows="3" placeholder="Paste one or more https:// image URLs (one per line)…"></textarea>
+        </div>
+
+        <div id="addWsrvMount"></div>
+
+        <div id="addPreviewSection" style="display:none;flex-direction:column;gap:8px;">
+          <div class="field-label" style="margin-bottom:0;">
+            <span>Live Preview</span>
+            <span class="muted" style="font-weight:400;">Preview only — not saved until you click Save</span>
           </div>
-          <div id="newArtistPreviewStrip" class="preview-strip"></div>
+          <div id="addPreviewGrid" class="add-preview-grid"></div>
+          <div id="addOutputUrlPreview" class="add-url-preview" style="display:none;"></div>
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" data-close-modal="addArtistModal">Cancel</button>
-        <button type="button" id="addArtistSubmitBtn" class="primary">Open Artist</button>
+        <button type="button" data-close-modal="addManualModal">Cancel</button>
+        <button type="button" id="addManualSubmitBtn" class="primary">Open Artist</button>
       </div>
     </div>
   </div>
@@ -545,6 +705,11 @@
       editModal: {
         id: null,
         originalUrl: "",
+        sourceUrl: "",
+        extraParams: [],
+      },
+      addModal: {
+        mode: "new-artist", // "new-artist" | "existing-artist"
       },
     };
 
@@ -577,6 +742,853 @@
         .replace(/"/g, "&quot;");
     }
 
+    // ── wsrv.nl URL Parser & Builder (https://wsrv.nl/docs/) ─────────────────
+    const WSRV_KNOWN_KEYS = new Set([
+      "url", "w", "width", "h", "height", "fit", "a", "fpx", "fpy",
+      "cbg", "we", "ro", "flip", "flop", "filt", "con", "sat", "blur",
+      "sharp", "trim", "output", "format", "q", "quality",
+    ]);
+
+    function defaultWsrvOpts(enabled = false) {
+      return {
+        enabled,
+        w: "300",
+        h: "300",
+        fit: "cover",
+        a: "attention",
+        fpx: "0.5",
+        fpy: "0.5",
+        cbg: "",
+        we: false,
+        ro: "",
+        flip: false,
+        flop: false,
+        filt: "",
+        con: "",
+        sat: "",
+        blur: "",
+        sharp: false,
+        trim: "",
+        output: "jpg",
+        q: "80",
+        extraParams: [],
+      };
+    }
+
+    function parseWsrvUrl(rawUrl) {
+      const trimmed = String(rawUrl ?? "").trim();
+      const isWsrv = /^(?:https?:)?\/\/(?:wsrv\.nl|images\.weserv\.nl)\//i.test(trimmed);
+      if (!isWsrv) {
+        return {
+          isWsrv: false,
+          sourceUrl: trimmed,
+          opts: defaultWsrvOpts(false),
+        };
+      }
+
+      try {
+        const parsed = new URL(trimmed.startsWith("//") ? "https:" + trimmed : trimmed);
+        const sp = parsed.searchParams;
+        let innerUrl = (sp.get("url") ?? "").trim();
+        if (innerUrl && !/^https?:\/\//i.test(innerUrl)) {
+          innerUrl = "https://" + innerUrl.replace(/^\/+/, "");
+        }
+
+        const extraParams = [];
+        for (const [k, v] of sp.entries()) {
+          if (!WSRV_KNOWN_KEYS.has(k.toLowerCase())) {
+            extraParams.push([k, v]);
+          }
+        }
+
+        const opts = {
+          enabled: true,
+          w: sp.get("w") ?? sp.get("width") ?? "",
+          h: sp.get("h") ?? sp.get("height") ?? "",
+          fit: sp.get("fit") ?? "",
+          a: sp.get("a") ?? "",
+          fpx: sp.get("fpx") ?? "0.5",
+          fpy: sp.get("fpy") ?? "0.5",
+          cbg: sp.get("cbg") ?? "",
+          we: sp.has("we"),
+          ro: sp.get("ro") ?? "",
+          flip: sp.has("flip"),
+          flop: sp.has("flop"),
+          filt: sp.get("filt") ?? "",
+          con: sp.get("con") ?? "",
+          sat: sp.get("sat") ?? "",
+          blur: sp.get("blur") ?? "",
+          sharp: sp.has("sharp"),
+          trim: sp.get("trim") ?? "",
+          output: sp.get("output") ?? sp.get("format") ?? "",
+          q: sp.get("q") ?? sp.get("quality") ?? "",
+          extraParams,
+        };
+
+        return { isWsrv: true, sourceUrl: innerUrl, opts };
+      } catch {
+        return {
+          isWsrv: false,
+          sourceUrl: trimmed,
+          opts: defaultWsrvOpts(false),
+        };
+      }
+    }
+
+    function buildWsrvUrl(sourceUrl, opts) {
+      const cleanSrc = String(sourceUrl ?? "").trim();
+      if (!cleanSrc) return "";
+      if (!opts.enabled) return cleanSrc;
+
+      // Keep clean readable url= when no inner query/fragment exists, otherwise URI-encode
+      let encodedSrc;
+      const noHttps = cleanSrc.replace(/^https:\/\//i, "");
+      if (/[?&#\s+]/.test(noHttps) || /^http:\/\//i.test(cleanSrc)) {
+        encodedSrc = encodeURIComponent(cleanSrc);
+      } else {
+        encodedSrc = noHttps;
+      }
+
+      const parts = [`url=${encodedSrc}`];
+      const pushKV = (k, v) => {
+        const s = String(v ?? "").trim();
+        if (s !== "") parts.push(`${k}=${encodeURIComponent(s)}`);
+      };
+
+      pushKV("w", opts.w);
+      pushKV("h", opts.h);
+      pushKV("fit", opts.fit);
+
+      if (opts.a && (!opts.fit || opts.fit === "cover" || opts.fit === "contain")) {
+        pushKV("a", opts.a);
+        if (opts.a === "focal") {
+          pushKV("fpx", opts.fpx || "0.5");
+          pushKV("fpy", opts.fpy || "0.5");
+        }
+      }
+
+      if (opts.fit === "contain" && String(opts.cbg ?? "").trim()) {
+        pushKV("cbg", String(opts.cbg).trim().replace(/^#/, ""));
+      }
+
+      if (opts.we) parts.push("we");
+      if (opts.ro && opts.ro !== "0") pushKV("ro", opts.ro);
+      if (opts.flip) parts.push("flip");
+      if (opts.flop) parts.push("flop");
+      pushKV("filt", opts.filt);
+      pushKV("con", opts.con);
+      pushKV("sat", opts.sat);
+      pushKV("blur", opts.blur);
+      if (opts.sharp) parts.push("sharp");
+      pushKV("trim", opts.trim);
+      pushKV("output", opts.output);
+
+      const lossy = !opts.output || ["jpg", "webp", "avif"].includes(opts.output);
+      if (lossy && String(opts.q ?? "").trim() !== "") {
+        pushKV("q", opts.q);
+      }
+
+      for (const [k, v] of opts.extraParams || []) {
+        if (v === "") parts.push(encodeURIComponent(k));
+        else parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+      }
+
+      return `https://wsrv.nl/?${parts.join("&")}`;
+    }
+
+    // ── Reusable wsrv.nl Interactive Options Panel Component ─────────────────
+    function createWsrvPanel(mountEl, onChange) {
+      mountEl.innerHTML = `
+        <div class="wsrv-panel">
+          <div class="wsrv-head">
+            <label class="wsrv-toggle">
+              <input type="checkbox" data-w="enabled" />
+              <span>Use wsrv.nl resize &amp; crop options</span>
+            </label>
+            <a class="wsrv-docs-link" href="https://wsrv.nl/docs/" target="_blank" rel="noreferrer">wsrv.nl docs ↗</a>
+          </div>
+
+          <div class="wsrv-controls disabled" data-role="controls">
+            <!-- Size -->
+            <div>
+              <div class="wsrv-section-title">Size (px)</div>
+              <div class="pill-row" data-role="sizePills">
+                <button type="button" class="pill-btn" data-size="300x300">300×300</button>
+                <button type="button" class="pill-btn" data-size="400x400">400×400</button>
+                <button type="button" class="pill-btn" data-size="500x500">500×500</button>
+                <button type="button" class="pill-btn" data-size="640x640">640×640</button>
+                <button type="button" class="pill-btn" data-size="800x800">800×800</button>
+                <button type="button" class="pill-btn" data-size="orig">Original</button>
+              </div>
+              <div class="size-inputs">
+                <span class="muted" style="font-size:11px;">W</span>
+                <input type="number" min="1" max="4000" placeholder="auto" data-w="w" />
+                <span class="muted" style="font-size:11px;">× H</span>
+                <input type="number" min="1" max="4000" placeholder="auto" data-w="h" />
+                <label class="check-row" style="margin-left:6px;">
+                  <input type="checkbox" data-w="we" /> No upscale (<code>we</code>)
+                </label>
+              </div>
+            </div>
+
+            <!-- Fit & Crop / Alignment -->
+            <div class="wsrv-row-2">
+              <div>
+                <label class="mini-label">Fit Mode (<code>fit</code>)</label>
+                <select data-w="fit">
+                  <option value="cover">cover — Crop to fill</option>
+                  <option value="contain">contain — Fit + padding</option>
+                  <option value="inside">inside — Max bounds (no crop)</option>
+                  <option value="outside">outside — Min bounds</option>
+                  <option value="fill">fill — Stretch to exact size</option>
+                  <option value="">Default (inside)</option>
+                </select>
+              </div>
+              <div>
+                <label class="mini-label">Crop / Alignment (<code>a</code>)</label>
+                <select data-w="a">
+                  <optgroup label="Smart Crop (fit=cover)">
+                    <option value="attention">attention — Faces &amp; subject</option>
+                    <option value="entropy">entropy — High detail</option>
+                  </optgroup>
+                  <optgroup label="Position">
+                    <option value="center">center</option>
+                    <option value="top">top</option>
+                    <option value="bottom">bottom</option>
+                    <option value="left">left</option>
+                    <option value="right">right</option>
+                    <option value="top-left">top-left</option>
+                    <option value="top-right">top-right</option>
+                    <option value="bottom-left">bottom-left</option>
+                    <option value="bottom-right">bottom-right</option>
+                  </optgroup>
+                  <optgroup label="Custom Focal Point">
+                    <option value="focal">focal — Custom X / Y</option>
+                  </optgroup>
+                  <option value="">None (default)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Quick Crop Pills -->
+            <div>
+              <div class="pill-row" data-role="alignPills">
+                <button type="button" class="pill-btn" data-align="attention">attention</button>
+                <button type="button" class="pill-btn" data-align="top">top</button>
+                <button type="button" class="pill-btn" data-align="center">center</button>
+                <button type="button" class="pill-btn" data-align="bottom">bottom</button>
+                <button type="button" class="pill-btn" data-align="entropy">entropy</button>
+                <button type="button" class="pill-btn" data-align="focal">focal X/Y</button>
+              </div>
+            </div>
+
+            <!-- Conditional Focal Point Sliders -->
+            <div class="focal-box" data-role="focalBox" style="display:none;">
+              <div class="focal-item">
+                <label><span>Focal X (<code>fpx</code>)</span><strong data-role="fpxVal">0.50</strong></label>
+                <input type="range" min="0" max="1" step="0.05" value="0.5" data-w="fpx" />
+              </div>
+              <div class="focal-item">
+                <label><span>Focal Y (<code>fpy</code>)</span><strong data-role="fpyVal">0.50</strong></label>
+                <input type="range" min="0" max="1" step="0.05" value="0.5" data-w="fpy" />
+              </div>
+            </div>
+
+            <!-- Conditional Contain Background -->
+            <div data-role="cbgBox" style="display:none;">
+              <label class="mini-label">Contain Background Color (<code>cbg</code>, e.g. <code>000000</code>, <code>0f1117</code>, <code>white</code>)</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="text" placeholder="0f1117 or black" data-w="cbg" />
+                <button type="button" class="pill-btn" data-cbg="000000">Black</button>
+                <button type="button" class="pill-btn" data-cbg="0f1117">Dark</button>
+                <button type="button" class="pill-btn" data-cbg="ffffff">White</button>
+              </div>
+            </div>
+
+            <!-- Format & Quality -->
+            <div class="wsrv-row-2">
+              <div>
+                <label class="mini-label">Output Format (<code>output</code>)</label>
+                <select data-w="output">
+                  <option value="jpg">jpg</option>
+                  <option value="webp">webp</option>
+                  <option value="png">png</option>
+                  <option value="avif">avif</option>
+                  <option value="">Original format</option>
+                </select>
+              </div>
+              <div>
+                <label class="mini-label">Quality (<code>q</code>, 1–100)</label>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <input type="range" min="10" max="100" step="5" value="80" data-role="qSlider" />
+                  <input type="number" min="1" max="100" placeholder="80" data-w="q" style="width:66px;flex-shrink:0;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- More wsrv.nl options -->
+            <details class="wsrv-more">
+              <summary>More wsrv.nl options (Rotate, Flip, Filter, Contrast, Saturation, Blur, Sharpen, Trim)</summary>
+              <div class="wsrv-more-body">
+                <div class="wsrv-row-3">
+                  <div>
+                    <label class="mini-label">Rotate (<code>ro</code>)</label>
+                    <select data-w="ro">
+                      <option value="">0°</option>
+                      <option value="90">90°</option>
+                      <option value="180">180°</option>
+                      <option value="270">270°</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="mini-label">Filter (<code>filt</code>)</label>
+                    <select data-w="filt">
+                      <option value="">None</option>
+                      <option value="greyscale">greyscale</option>
+                      <option value="sepia">sepia</option>
+                      <option value="negate">negate</option>
+                      <option value="duotone">duotone</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="mini-label">Trim edges (<code>trim</code>)</label>
+                    <input type="number" min="1" max="254" placeholder="off (1–254)" data-w="trim" />
+                  </div>
+                </div>
+
+                <div class="wsrv-row-3">
+                  <div>
+                    <label class="mini-label">Contrast (<code>con</code>)</label>
+                    <input type="number" min="-100" max="100" placeholder="-100..100" data-w="con" />
+                  </div>
+                  <div>
+                    <label class="mini-label">Saturation (<code>sat</code>)</label>
+                    <input type="number" min="-100" max="100" placeholder="-100..100" data-w="sat" />
+                  </div>
+                  <div>
+                    <label class="mini-label">Blur (<code>blur</code>)</label>
+                    <input type="number" min="0.3" max="100" step="0.5" placeholder="0.3..100" data-w="blur" />
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:14px;">
+                  <label class="check-row"><input type="checkbox" data-w="flip" /> Flip vertical (<code>flip</code>)</label>
+                  <label class="check-row"><input type="checkbox" data-w="flop" /> Flop horizontal (<code>flop</code>)</label>
+                  <label class="check-row"><input type="checkbox" data-w="sharp" /> Sharpen (<code>sharp</code>)</label>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+      `;
+
+      const q = (sel) => mountEl.querySelector(sel);
+      const qAll = (sel) => mountEl.querySelectorAll(sel);
+      let extraParams = [];
+      let suppress = false;
+
+      function getOpts() {
+        return {
+          enabled: q('[data-w="enabled"]').checked,
+          w: q('[data-w="w"]').value.trim(),
+          h: q('[data-w="h"]').value.trim(),
+          fit: q('[data-w="fit"]').value,
+          a: q('[data-w="a"]').value,
+          fpx: q('[data-w="fpx"]').value,
+          fpy: q('[data-w="fpy"]').value,
+          cbg: q('[data-w="cbg"]').value.trim(),
+          we: q('[data-w="we"]').checked,
+          ro: q('[data-w="ro"]').value,
+          flip: q('[data-w="flip"]').checked,
+          flop: q('[data-w="flop"]').checked,
+          filt: q('[data-w="filt"]').value,
+          con: q('[data-w="con"]').value.trim(),
+          sat: q('[data-w="sat"]').value.trim(),
+          blur: q('[data-w="blur"]').value.trim(),
+          sharp: q('[data-w="sharp"]').checked,
+          trim: q('[data-w="trim"]').value.trim(),
+          output: q('[data-w="output"]').value,
+          q: q('[data-w="q"]').value.trim(),
+          extraParams,
+        };
+      }
+
+      function refreshVisualState() {
+        const o = getOpts();
+        q('[data-role="controls"]').classList.toggle("disabled", !o.enabled);
+        q('[data-role="focalBox"]').style.display =
+          o.a === "focal" && (o.fit === "cover" || o.fit === "contain" || !o.fit) ? "grid" : "none";
+        q('[data-role="cbgBox"]').style.display = o.fit === "contain" ? "block" : "none";
+        q('[data-role="fpxVal"]').textContent = Number(o.fpx || 0.5).toFixed(2);
+        q('[data-role="fpyVal"]').textContent = Number(o.fpy || 0.5).toFixed(2);
+
+        const qNum = Number(o.q);
+        if (Number.isFinite(qNum) && qNum >= 10 && qNum <= 100) {
+          q('[data-role="qSlider"]').value = String(qNum);
+        }
+
+        const sizeKey = !o.w && !o.h ? "orig" : `${o.w}x${o.h}`;
+        qAll('[data-role="sizePills"] .pill-btn').forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.size === sizeKey);
+        });
+        qAll('[data-role="alignPills"] .pill-btn').forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.align === o.a);
+        });
+      }
+
+      function setOpts(opts) {
+        suppress = true;
+        extraParams = Array.isArray(opts.extraParams) ? [...opts.extraParams] : [];
+        q('[data-w="enabled"]').checked = Boolean(opts.enabled);
+        q('[data-w="w"]').value = opts.w ?? "";
+        q('[data-w="h"]').value = opts.h ?? "";
+        q('[data-w="fit"]').value = opts.fit ?? "";
+        q('[data-w="a"]').value = opts.a ?? "";
+        q('[data-w="fpx"]').value = opts.fpx ?? "0.5";
+        q('[data-w="fpy"]').value = opts.fpy ?? "0.5";
+        q('[data-w="cbg"]').value = opts.cbg ?? "";
+        q('[data-w="we"]').checked = Boolean(opts.we);
+        q('[data-w="ro"]').value = opts.ro ?? "";
+        q('[data-w="flip"]').checked = Boolean(opts.flip);
+        q('[data-w="flop"]').checked = Boolean(opts.flop);
+        q('[data-w="filt"]').value = opts.filt ?? "";
+        q('[data-w="con"]').value = opts.con ?? "";
+        q('[data-w="sat"]').value = opts.sat ?? "";
+        q('[data-w="blur"]').value = opts.blur ?? "";
+        q('[data-w="sharp"]').checked = Boolean(opts.sharp);
+        q('[data-w="trim"]').value = opts.trim ?? "";
+        q('[data-w="output"]').value = opts.output ?? "";
+        q('[data-w="q"]').value = opts.q ?? "";
+        refreshVisualState();
+        suppress = false;
+      }
+
+      function notify(immediate = false) {
+        if (suppress) return;
+        refreshVisualState();
+        onChange(getOpts(), immediate);
+      }
+
+      // Bind standard inputs
+      qAll("[data-w]").forEach((el) => {
+        const key = el.dataset.w;
+        const isTextOrRange = el.tagName === "INPUT" && (el.type === "number" || el.type === "text" || el.type === "range");
+        el.addEventListener(isTextOrRange ? "input" : "change", () => {
+          // Smart UX: picking attention/entropy requires fit=cover; picking position/focal ensures cover/contain
+          if (key === "a") {
+            const val = el.value;
+            const fitEl = q('[data-w="fit"]');
+            if ((val === "attention" || val === "entropy") && fitEl.value !== "cover") {
+              fitEl.value = "cover";
+            } else if (val && fitEl.value !== "cover" && fitEl.value !== "contain") {
+              fitEl.value = "cover";
+            }
+          }
+          notify(!isTextOrRange);
+        });
+      });
+
+      // Quality slider sync
+      q('[data-role="qSlider"]').addEventListener("input", (e) => {
+        q('[data-w="q"]').value = e.target.value;
+        notify(false);
+      });
+
+      // Size preset pills
+      qAll('[data-role="sizePills"] .pill-btn').forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sz = btn.dataset.size;
+          if (sz === "orig") {
+            q('[data-w="w"]').value = "";
+            q('[data-w="h"]').value = "";
+          } else {
+            const [w, h] = sz.split("x");
+            q('[data-w="w"]').value = w;
+            q('[data-w="h"]').value = h;
+          }
+          notify(true);
+        });
+      });
+
+      // Quick alignment pills
+      qAll('[data-role="alignPills"] .pill-btn').forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const align = btn.dataset.align;
+          q('[data-w="a"]').value = align;
+          const fitEl = q('[data-w="fit"]');
+          if ((align === "attention" || align === "entropy") && fitEl.value !== "cover") {
+            fitEl.value = "cover";
+          } else if (fitEl.value !== "cover" && fitEl.value !== "contain") {
+            fitEl.value = "cover";
+          }
+          notify(true);
+        });
+      });
+
+      // Contain background swatches
+      qAll("[data-cbg]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          q('[data-w="cbg"]').value = btn.dataset.cbg;
+          notify(true);
+        });
+      });
+
+      return { getOpts, setOpts };
+    }
+
+    // ── Modals Core ──────────────────────────────────────────────────────────
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("open");
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("open");
+    }
+
+    function closeAllModals() {
+      document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+    }
+
+    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+    });
+
+    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) backdrop.classList.remove("open");
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllModals();
+    });
+
+    // ── Edit Image URL Modal (with Live Preview & wsrv.nl Builder) ───────────
+    let editPreviewTimer = null;
+
+    function updateEditPreviewImage(previewUrl) {
+      const imgEl = document.getElementById("editPreviewImg");
+      const placeholder = document.getElementById("editPreviewPlaceholder");
+      const statusEl = document.getElementById("editPreviewStatus");
+      const linkEl = document.getElementById("editPreviewLink");
+
+      if (!/^https?:\/\//i.test(previewUrl)) {
+        imgEl.style.display = "none";
+        imgEl.removeAttribute("src");
+        placeholder.style.display = "block";
+        placeholder.textContent = previewUrl ? "URL must start with http:// or https://" : "Enter an image URL";
+        statusEl.className = "badge warn";
+        statusEl.textContent = "Invalid URL";
+        linkEl.style.display = "none";
+        return;
+      }
+
+      statusEl.className = "badge";
+      statusEl.textContent = "Loading…";
+      placeholder.style.display = "none";
+      linkEl.href = previewUrl;
+      linkEl.style.display = "inline";
+
+      imgEl.onload = () => {
+        if (imgEl.dataset.pendingSrc !== previewUrl) return;
+        imgEl.style.display = "block";
+        placeholder.style.display = "none";
+        statusEl.className = "badge ok";
+        statusEl.textContent = `OK · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
+      };
+      imgEl.onerror = () => {
+        if (imgEl.dataset.pendingSrc !== previewUrl) return;
+        imgEl.style.display = "none";
+        placeholder.style.display = "block";
+        placeholder.textContent = "Failed to load image preview";
+        statusEl.className = "badge err";
+        statusEl.textContent = "Load failed";
+      };
+
+      imgEl.dataset.pendingSrc = previewUrl;
+      imgEl.src = previewUrl;
+    }
+
+    const editWsrvPanel = createWsrvPanel(
+      document.getElementById("editWsrvMount"),
+      (opts, immediate) => {
+        const ta = document.getElementById("editUrlTextarea");
+        const parsedNow = parseWsrvUrl(ta.value.trim());
+        const baseSource = parsedNow.sourceUrl || state.editModal.sourceUrl;
+        if (!baseSource) return;
+
+        const nextUrl = buildWsrvUrl(baseSource, opts);
+        ta.value = nextUrl;
+
+        clearTimeout(editPreviewTimer);
+        if (immediate) updateEditPreviewImage(nextUrl);
+        else editPreviewTimer = setTimeout(() => updateEditPreviewImage(nextUrl), 220);
+      }
+    );
+
+    function loadEditUrlIntoModal(urlStr) {
+      const ta = document.getElementById("editUrlTextarea");
+      ta.value = urlStr;
+      const parsed = parseWsrvUrl(urlStr);
+      state.editModal.sourceUrl = parsed.sourceUrl || urlStr;
+      editWsrvPanel.setOpts(parsed.opts);
+      updateEditPreviewImage(urlStr);
+    }
+
+    window.openEditUrlModal = (id) => {
+      const img = state.currentArtist?.images?.find((x) => x.id === id);
+      if (!img) return;
+      state.editModal.id = img.id;
+      state.editModal.originalUrl = img.cachedUrl;
+
+      document.getElementById("editHashMeta").textContent = [
+        `ID #${img.id}`,
+        img.source,
+        img.lastfmHash ? `hash ${img.lastfmHash.slice(0, 12)}…` : null,
+      ].filter(Boolean).join(" · ");
+
+      loadEditUrlIntoModal(img.cachedUrl);
+      openModal("editUrlModal");
+      setTimeout(() => {
+        const ta = document.getElementById("editUrlTextarea");
+        ta.focus();
+      }, 20);
+    };
+
+    document.getElementById("editUrlTextarea").addEventListener("input", () => {
+      const val = document.getElementById("editUrlTextarea").value.trim();
+      const parsed = parseWsrvUrl(val);
+      if (parsed.sourceUrl) state.editModal.sourceUrl = parsed.sourceUrl;
+      editWsrvPanel.setOpts(parsed.opts);
+
+      clearTimeout(editPreviewTimer);
+      editPreviewTimer = setTimeout(() => updateEditPreviewImage(val), 250);
+    });
+
+    document.getElementById("editUrlResetBtn").addEventListener("click", () => {
+      loadEditUrlIntoModal(state.editModal.originalUrl);
+    });
+
+    async function saveEditUrlModal() {
+      const id = state.editModal.id;
+      const raw = document.getElementById("editUrlTextarea").value.trim();
+      if (!/^https?:\/\//i.test(raw)) {
+        toast("Please enter a valid http:// or https:// URL");
+        return;
+      }
+
+      const saveBtn = document.getElementById("editUrlSaveBtn");
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving…";
+      try {
+        await api("/api/images/update-url", {
+          method: "POST",
+          body: JSON.stringify({ id, url: raw, wrapWsrv: false }),
+        });
+        closeModal("editUrlModal");
+        toast("Image URL updated");
+        await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
+      } catch (e) {
+        toast(`Error: ${e.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save URL";
+      }
+    }
+
+    document.getElementById("editUrlSaveBtn").addEventListener("click", saveEditUrlModal);
+    document.getElementById("editUrlTextarea").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        saveEditUrlModal();
+      }
+    });
+
+    // ── Add Manual Artist / Image(s) Modal (with Live Preview & wsrv.nl) ─────
+    let addPreviewTimer = null;
+
+    function parseAddModalUrls() {
+      const raw = document.getElementById("newArtistUrlsTextarea").value;
+      return raw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s));
+    }
+
+    function buildAddModalEntries() {
+      const opts = addWsrvPanel.getOpts();
+      return parseAddModalUrls().map((rawUrl) => {
+        const parsed = parseWsrvUrl(rawUrl);
+        const orig = parsed.sourceUrl || rawUrl;
+        const finalUrl = opts.enabled ? buildWsrvUrl(orig, opts) : rawUrl;
+        return { originalUrl: orig, cachedUrl: finalUrl };
+      });
+    }
+
+    function renderAddModalPreviews() {
+      const name = document.getElementById("newArtistNameInput").value.trim();
+      const normKey = name.replace(/\s+/g, " ").toLowerCase();
+      document.getElementById("newArtistKeyPreview").innerHTML = normKey
+        ? `artist_key: <code>${esc(normKey)}</code>`
+        : "Casing preserved";
+
+      const entries = buildAddModalEntries();
+      const submitBtn = document.getElementById("addManualSubmitBtn");
+      if (entries.length > 0) {
+        submitBtn.textContent =
+          state.addModal.mode === "existing-artist"
+            ? `Save ${entries.length} Image${entries.length > 1 ? "s" : ""}`
+            : `Save Artist (${entries.length} Image${entries.length > 1 ? "s" : ""})`;
+      } else {
+        submitBtn.textContent =
+          state.addModal.mode === "existing-artist" ? "Save" : "Open Artist";
+      }
+
+      const sec = document.getElementById("addPreviewSection");
+      const grid = document.getElementById("addPreviewGrid");
+      const outBox = document.getElementById("addOutputUrlPreview");
+
+      if (!entries.length) {
+        sec.style.display = "none";
+        grid.innerHTML = "";
+        outBox.style.display = "none";
+        return;
+      }
+
+      sec.style.display = "flex";
+      grid.className = `add-preview-grid${entries.length === 1 ? " single" : ""}`;
+      grid.innerHTML = entries.slice(0, 12).map((entry, idx) => `
+        <div class="add-preview-card" data-idx="${idx}">
+          <div class="add-preview-thumb">
+            <img alt="Preview ${idx + 1}" src="${esc(entry.cachedUrl)}" />
+          </div>
+          <div class="add-preview-foot">
+            <span class="badge" data-role="dim">Loading…</span>
+            <a href="${esc(entry.cachedUrl)}" target="_blank" rel="noreferrer">Open ↗</a>
+          </div>
+        </div>
+      `).join("");
+
+      grid.querySelectorAll(".add-preview-card").forEach((card) => {
+        const img = card.querySelector("img");
+        const dim = card.querySelector('[data-role="dim"]');
+        img.onload = () => {
+          dim.className = "badge ok";
+          dim.textContent = `${img.naturalWidth}×${img.naturalHeight}`;
+        };
+        img.onerror = () => {
+          dim.className = "badge err";
+          dim.textContent = "Failed";
+          img.style.display = "none";
+        };
+      });
+
+      outBox.style.display = "block";
+      outBox.textContent = entries.map((e) => e.cachedUrl).join("\n");
+    }
+
+    const addWsrvPanel = createWsrvPanel(
+      document.getElementById("addWsrvMount"),
+      (_opts, immediate) => {
+        clearTimeout(addPreviewTimer);
+        if (immediate) renderAddModalPreviews();
+        else addPreviewTimer = setTimeout(renderAddModalPreviews, 220);
+      }
+    );
+
+    function openAddManualModal(prefillArtistName = "") {
+      state.addModal.mode = prefillArtistName ? "existing-artist" : "new-artist";
+      document.getElementById("addManualTitle").textContent = prefillArtistName
+        ? `Add Manual Image(s) — ${prefillArtistName}`
+        : "Add Artist Manually";
+
+      const nameInput = document.getElementById("newArtistNameInput");
+      nameInput.value = prefillArtistName;
+      document.getElementById("newArtistUrlsTextarea").value = "";
+
+      // Start with wsrv.nl ready (disabled by default until toggled, or toggleable anytime)
+      addWsrvPanel.setOpts(defaultWsrvOpts(false));
+      renderAddModalPreviews();
+      openModal("addManualModal");
+
+      setTimeout(() => {
+        if (prefillArtistName) document.getElementById("newArtistUrlsTextarea").focus();
+        else nameInput.focus();
+      }, 20);
+    }
+
+    document.getElementById("addNewArtistBtn").addEventListener("click", () => {
+      openAddManualModal("");
+    });
+
+    document.getElementById("newArtistNameInput").addEventListener("input", renderAddModalPreviews);
+    document.getElementById("newArtistUrlsTextarea").addEventListener("input", () => {
+      clearTimeout(addPreviewTimer);
+      addPreviewTimer = setTimeout(renderAddModalPreviews, 240);
+    });
+
+    async function submitAddManualModal() {
+      const name = document.getElementById("newArtistNameInput").value.trim();
+      if (!name) {
+        toast("Please enter an artist name.");
+        document.getElementById("newArtistNameInput").focus();
+        return;
+      }
+
+      const entries = buildAddModalEntries();
+      const submitBtn = document.getElementById("addManualSubmitBtn");
+
+      if (!entries.length) {
+        if (state.addModal.mode === "existing-artist") {
+          toast("Paste at least one valid http(s):// image URL first.");
+          document.getElementById("newArtistUrlsTextarea").focus();
+          return;
+        }
+        closeModal("addManualModal");
+        await selectArtist(name);
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Saving…";
+      try {
+        const r = await api("/api/images/add", {
+          method: "POST",
+          body: JSON.stringify({
+            artistName: name,
+            items: entries,
+            urls: entries.map((e) => e.cachedUrl),
+            wrapWsrv: false,
+          }),
+        });
+        closeModal("addManualModal");
+        toast(`Saved ${r.added} image(s) for ${name}`);
+        await Promise.all([loadStats(), selectArtist(r.artistKey), loadList()]);
+      } catch (e) {
+        toast(`Error: ${e.message}`);
+      } finally {
+        submitBtn.disabled = false;
+        renderAddModalPreviews();
+      }
+    }
+
+    document.getElementById("addManualSubmitBtn").addEventListener("click", submitAddManualModal);
+    document.getElementById("newArtistNameInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitAddManualModal();
+      }
+    });
+    document.getElementById("newArtistUrlsTextarea").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        submitAddManualModal();
+      }
+    });
+
+    // ── Dashboard, Artist List & Detail Views ────────────────────────────────
     async function loadStats() {
       const s = await api("/api/stats");
       document.getElementById("dbBadge").textContent = s.dbTarget;
@@ -700,7 +1712,7 @@
               </div>
             `;
           }).join("")}</div>`
-        : `<div class="card muted">No images stored yet for this artist. Paste a URL above or click "Re-fetch Pool".</div>`;
+        : `<div class="card muted">No images stored yet for this artist. Click <strong>+ Add Manual URL(s)</strong> or <strong>Re-fetch Pool</strong> above.</div>`;
 
       main.innerHTML = `
         <div class="toolbar">
@@ -710,35 +1722,17 @@
             ${fsInfo}
           </div>
           <div class="btn-row">
+            <button id="openAddManualBtn">+ Add Manual URL(s)</button>
             <button id="checkDeadBtn">Check Dead URLs (404)</button>
             <button id="refreshPoolBtn" class="primary">Re-fetch Pool</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="font-weight:600;margin-bottom:8px;">Add Manual Image URL(s)</div>
-          <textarea id="manualUrls" rows="2" placeholder="Paste one or more https:// image URLs (one per line)…"></textarea>
-          <div class="check-row">
-            <label><input id="wrapWsrvChk" type="checkbox" /> Crop 300×300 via wsrv.nl</label>
-            <button id="addUrlBtn" class="primary" style="margin-left:auto;">Add URL(s)</button>
           </div>
         </div>
 
         ${cardsHtml}
       `;
 
-      document.getElementById("addUrlBtn").onclick = async () => {
-        const text = document.getElementById("manualUrls").value.trim();
-        const wrapWsrv = document.getElementById("wrapWsrvChk").checked;
-        if (!text) return toast("Paste at least one URL first.");
-        try {
-          const r = await api("/api/images/add", {
-            method: "POST",
-            body: JSON.stringify({ artistKey: data.artistKey, artistName: data.artistName, url: text, wrapWsrv }),
-          });
-          toast(`Added ${r.added} URL(s) to ${data.artistName}`);
-          await Promise.all([loadStats(), selectArtist(data.artistKey), loadList()]);
-        } catch (e) { toast(`Error: ${e.message}`); }
+      document.getElementById("openAddManualBtn").onclick = () => {
+        openAddManualModal(data.artistName);
       };
 
       document.getElementById("refreshPoolBtn").onclick = async (ev) => {
@@ -793,40 +1787,6 @@
       } catch (e) { toast(`Error: ${e.message}`); }
     };
 
-    function toWsrvSquareClient(rawUrl) {
-      if (!rawUrl || rawUrl.startsWith("https://wsrv.nl/")) return rawUrl;
-      const clean = rawUrl.replace(/^https?:\/\//i, "");
-      return `https://wsrv.nl/?url=${clean}&w=300&h=300&fit=cover&a=entropy&output=jpg&q=80`;
-    }
-
-    function openModal(id) {
-      const el = document.getElementById(id);
-      if (el) el.classList.add("open");
-    }
-
-    function closeModal(id) {
-      const el = document.getElementById(id);
-      if (el) el.classList.remove("open");
-    }
-
-    function closeAllModals() {
-      document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
-    }
-
-    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
-      btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
-    });
-
-    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
-      backdrop.addEventListener("click", (e) => {
-        if (e.target === backdrop) backdrop.classList.remove("open");
-      });
-    });
-
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeAllModals();
-    });
-
     window.migrateToWsrv = async (id) => {
       const img = state.currentArtist?.images?.find((x) => x.id === id);
       if (!img) return;
@@ -839,171 +1799,6 @@
         await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
       } catch (e) { toast(`Error: ${e.message}`); }
     };
-
-    // ── Edit URL Modal with Live Image Preview ──────────────────────────────
-    let editPreviewTimer = null;
-
-    function getEffectiveEditUrl() {
-      const raw = document.getElementById("editUrlTextarea").value.trim();
-      const wrap = document.getElementById("editWrapWsrvChk").checked;
-      if (!/^https?:\/\//i.test(raw)) return "";
-      return wrap ? toWsrvSquareClient(raw) : raw;
-    }
-
-    function syncEditWsrvPills(rawUrl) {
-      const row = document.getElementById("editWsrvCropRow");
-      const wrapChk = document.getElementById("editWrapWsrvChk");
-      const isWsrv = /^https:\/\/wsrv\.nl\//i.test(rawUrl);
-      wrapChk.disabled = isWsrv;
-      if (isWsrv) wrapChk.checked = false;
-      row.style.display = isWsrv ? "flex" : "none";
-
-      if (isWsrv) {
-        const m = /[?&]a=([^&]+)/i.exec(rawUrl);
-        const curCrop = m ? decodeURIComponent(m[1]).toLowerCase() : "";
-        row.querySelectorAll(".crop-pill").forEach((pill) => {
-          pill.classList.toggle("active", pill.dataset.crop === curCrop);
-        });
-      }
-    }
-
-    function updateEditPreview() {
-      const raw = document.getElementById("editUrlTextarea").value.trim();
-      syncEditWsrvPills(raw);
-
-      const previewUrl = getEffectiveEditUrl();
-      const imgEl = document.getElementById("editPreviewImg");
-      const placeholder = document.getElementById("editPreviewPlaceholder");
-      const statusEl = document.getElementById("editPreviewStatus");
-      const linkEl = document.getElementById("editPreviewLink");
-
-      if (!previewUrl) {
-        imgEl.style.display = "none";
-        imgEl.removeAttribute("src");
-        placeholder.style.display = "block";
-        placeholder.textContent = raw ? "URL must start with http:// or https://" : "Enter an image URL";
-        statusEl.className = "badge warn";
-        statusEl.textContent = "Invalid URL";
-        linkEl.style.display = "none";
-        return;
-      }
-
-      statusEl.className = "badge";
-      statusEl.textContent = "Loading…";
-      placeholder.style.display = "none";
-      linkEl.href = previewUrl;
-      linkEl.style.display = "inline";
-
-      imgEl.onload = () => {
-        if (imgEl.dataset.pendingSrc !== previewUrl) return;
-        imgEl.style.display = "block";
-        placeholder.style.display = "none";
-        statusEl.className = "badge ok";
-        statusEl.textContent = `OK · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
-      };
-      imgEl.onerror = () => {
-        if (imgEl.dataset.pendingSrc !== previewUrl) return;
-        imgEl.style.display = "none";
-        placeholder.style.display = "block";
-        placeholder.textContent = "Failed to load image preview";
-        statusEl.className = "badge err";
-        statusEl.textContent = "Load failed";
-      };
-
-      imgEl.dataset.pendingSrc = previewUrl;
-      imgEl.src = previewUrl;
-    }
-
-    window.openEditUrlModal = (id) => {
-      const img = state.currentArtist?.images?.find((x) => x.id === id);
-      if (!img) return;
-      state.editModal.id = img.id;
-      state.editModal.originalUrl = img.cachedUrl;
-
-      const ta = document.getElementById("editUrlTextarea");
-      const wrapChk = document.getElementById("editWrapWsrvChk");
-      const metaEl = document.getElementById("editHashMeta");
-
-      ta.value = img.cachedUrl;
-      wrapChk.checked = false;
-      metaEl.textContent = [
-        `ID: #${img.id}`,
-        `Source: ${img.source}`,
-        img.lastfmHash ? `Hash: ${img.lastfmHash}` : null,
-      ].filter(Boolean).join(" · ");
-
-      openModal("editUrlModal");
-      updateEditPreview();
-      setTimeout(() => {
-        ta.focus();
-        ta.setSelectionRange(ta.value.length, ta.value.length);
-      }, 20);
-    };
-
-    document.getElementById("editUrlTextarea").addEventListener("input", () => {
-      clearTimeout(editPreviewTimer);
-      editPreviewTimer = setTimeout(updateEditPreview, 250);
-    });
-
-    document.getElementById("editWrapWsrvChk").addEventListener("change", updateEditPreview);
-
-    document.querySelectorAll("#editWsrvCropRow .crop-pill").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const ta = document.getElementById("editUrlTextarea");
-        const crop = btn.dataset.crop;
-        let val = ta.value.trim();
-        if (!/^https:\/\/wsrv\.nl\//i.test(val)) return;
-        if (/[?&]a=[^&]*/i.test(val)) {
-          val = val.replace(/([?&])a=[^&]*/i, `$1a=${crop}`);
-        } else {
-          val += `&a=${crop}`;
-        }
-        ta.value = val;
-        updateEditPreview();
-      });
-    });
-
-    document.getElementById("editUrlResetBtn").addEventListener("click", () => {
-      document.getElementById("editUrlTextarea").value = state.editModal.originalUrl;
-      document.getElementById("editWrapWsrvChk").checked = false;
-      updateEditPreview();
-    });
-
-    async function saveEditUrlModal() {
-      const id = state.editModal.id;
-      const raw = document.getElementById("editUrlTextarea").value.trim();
-      const wrapWsrv = document.getElementById("editWrapWsrvChk").checked;
-      if (!/^https?:\/\//i.test(raw)) {
-        toast("Please enter a valid http:// or https:// URL");
-        return;
-      }
-
-      const saveBtn = document.getElementById("editUrlSaveBtn");
-      saveBtn.disabled = true;
-      saveBtn.textContent = "Saving…";
-      try {
-        await api("/api/images/update-url", {
-          method: "POST",
-          body: JSON.stringify({ id, url: raw, wrapWsrv }),
-        });
-        closeModal("editUrlModal");
-        toast("Image URL updated");
-        await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
-      } catch (e) {
-        toast(`Error: ${e.message}`);
-      } finally {
-        saveBtn.disabled = false;
-        saveBtn.textContent = "Save URL";
-      }
-    }
-
-    document.getElementById("editUrlSaveBtn").addEventListener("click", saveEditUrlModal);
-    document.getElementById("editUrlTextarea").addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        saveEditUrlModal();
-      }
-    });
 
     async function loadBlacklistView() {
       const main = document.getElementById("mainPanel");
@@ -1048,109 +1843,6 @@
       state.query = e.target.value;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(loadList, 180);
-    });
-
-    // ── Add New Artist Manually Modal ───────────────────────────────────────
-    let newArtistPreviewTimer = null;
-
-    function parseNewArtistUrls() {
-      const raw = document.getElementById("newArtistUrlsTextarea").value;
-      return raw
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter((s) => /^https?:\/\//i.test(s));
-    }
-
-    function updateAddArtistModalState() {
-      const name = document.getElementById("newArtistNameInput").value.trim();
-      const keyPreview = document.getElementById("newArtistKeyPreview");
-      const normKey = name.replace(/\s+/g, " ").toLowerCase();
-      keyPreview.innerHTML = normKey
-        ? `Normalized key: <code>${esc(normKey)}</code>`
-        : "Enter the artist display name (casing will be preserved).";
-
-      const urls = parseNewArtistUrls();
-      const wrap = document.getElementById("newArtistWrapWsrvChk").checked;
-      const submitBtn = document.getElementById("addArtistSubmitBtn");
-      submitBtn.textContent = urls.length
-        ? `Save Artist (${urls.length} URL${urls.length > 1 ? "s" : ""})`
-        : "Open Artist";
-
-      const strip = document.getElementById("newArtistPreviewStrip");
-      if (!urls.length) {
-        strip.innerHTML = "";
-        return;
-      }
-      strip.innerHTML = urls.slice(0, 12).map((u) => {
-        const src = wrap ? toWsrvSquareClient(u) : u;
-        return `<div class="preview-strip-item" title="${esc(src)}"><img src="${esc(src)}" onerror="this.parentElement.classList.add('broken');this.style.display='none'" /></div>`;
-      }).join("");
-    }
-
-    document.getElementById("addNewArtistBtn").addEventListener("click", () => {
-      document.getElementById("newArtistNameInput").value = "";
-      document.getElementById("newArtistUrlsTextarea").value = "";
-      document.getElementById("newArtistWrapWsrvChk").checked = false;
-      updateAddArtistModalState();
-      openModal("addArtistModal");
-      setTimeout(() => document.getElementById("newArtistNameInput").focus(), 20);
-    });
-
-    document.getElementById("newArtistNameInput").addEventListener("input", updateAddArtistModalState);
-    document.getElementById("newArtistWrapWsrvChk").addEventListener("change", updateAddArtistModalState);
-    document.getElementById("newArtistUrlsTextarea").addEventListener("input", () => {
-      clearTimeout(newArtistPreviewTimer);
-      newArtistPreviewTimer = setTimeout(updateAddArtistModalState, 250);
-    });
-
-    async function submitAddArtistModal() {
-      const name = document.getElementById("newArtistNameInput").value.trim();
-      if (!name) {
-        toast("Please enter an artist name.");
-        document.getElementById("newArtistNameInput").focus();
-        return;
-      }
-
-      const urls = parseNewArtistUrls();
-      const wrapWsrv = document.getElementById("newArtistWrapWsrvChk").checked;
-      const submitBtn = document.getElementById("addArtistSubmitBtn");
-
-      if (!urls.length) {
-        closeModal("addArtistModal");
-        await selectArtist(name);
-        return;
-      }
-
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Saving…";
-      try {
-        const r = await api("/api/images/add", {
-          method: "POST",
-          body: JSON.stringify({ artistName: name, urls, wrapWsrv }),
-        });
-        closeModal("addArtistModal");
-        toast(`Added ${r.added} URL(s) for ${name}`);
-        await Promise.all([loadStats(), selectArtist(r.artistKey), loadList()]);
-      } catch (e) {
-        toast(`Error: ${e.message}`);
-      } finally {
-        submitBtn.disabled = false;
-        updateAddArtistModalState();
-      }
-    }
-
-    document.getElementById("addArtistSubmitBtn").addEventListener("click", submitAddArtistModal);
-    document.getElementById("newArtistNameInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        submitAddArtistModal();
-      }
-    });
-    document.getElementById("newArtistUrlsTextarea").addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        submitAddArtistModal();
-      }
     });
 
     loadStats().then(loadList).catch((e) => toast(`Init error: ${e.message}`));

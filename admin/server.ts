@@ -410,11 +410,6 @@ async function handleRequest(
       const body = await readJsonBody(req);
       const artistName = String(body.artistName ?? "").trim();
       const artistKey = normalizeArtistKey(body.artistKey ?? artistName);
-      const rawUrls: string[] = Array.isArray(body.urls)
-        ? body.urls
-        : typeof body.url === "string"
-          ? body.url.split(/\r?\n/)
-          : [];
       const wrapWsrv = Boolean(body.wrapWsrv);
 
       if (!artistKey) {
@@ -422,10 +417,33 @@ async function handleRequest(
         return;
       }
 
-      const urls = rawUrls
-        .map((u) => String(u).trim())
-        .filter((u) => /^https?:\/\//i.test(u));
-      if (urls.length === 0) {
+      const entries: Array<{ originalUrl: string; cachedUrl: string }> = [];
+      if (Array.isArray(body.items) && body.items.length > 0) {
+        for (const it of body.items) {
+          const orig = String(it?.originalUrl ?? "").trim();
+          const cached = String(it?.cachedUrl ?? orig).trim();
+          if (/^https?:\/\//i.test(orig) && /^https?:\/\//i.test(cached)) {
+            entries.push({ originalUrl: orig, cachedUrl: cached });
+          }
+        }
+      } else {
+        const rawUrls: string[] = Array.isArray(body.urls)
+          ? body.urls
+          : typeof body.url === "string"
+            ? body.url.split(/\r?\n/)
+            : [];
+        for (const raw of rawUrls) {
+          const u = String(raw).trim();
+          if (/^https?:\/\//i.test(u)) {
+            entries.push({
+              originalUrl: u,
+              cachedUrl: wrapWsrv ? toWsrvSquare(u) : u,
+            });
+          }
+        }
+      }
+
+      if (entries.length === 0) {
         sendJson(res, 400, { error: "Provide at least one valid http(s) URL" });
         return;
       }
@@ -433,18 +451,27 @@ async function handleRequest(
       const nowSec = Math.floor(Date.now() / 1000);
       let added = 0;
 
-      for (const u of urls) {
-        const lfmHash = extractLastFmHash(u);
-        const cached = wrapWsrv ? toWsrvSquare(u) : u;
+      for (const entry of entries) {
+        const lfmHash =
+          extractLastFmHash(entry.originalUrl) ??
+          extractLastFmHash(entry.cachedUrl);
         const r = await db.execute({
           sql: `INSERT INTO artist_images
                 (artist_key, artist_name, source, original_url, cached_url, lastfm_hash, is_blacklisted, fetched_at, expires_at, attempt_count)
                 VALUES (?, ?, 'manual', ?, ?, ?, 0, ?, NULL, 0)
                 ON CONFLICT(artist_key, original_url) DO UPDATE SET
                   cached_url = excluded.cached_url,
+                  lastfm_hash = COALESCE(excluded.lastfm_hash, artist_images.lastfm_hash),
                   is_blacklisted = 0,
                   expires_at = NULL`,
-          args: [artistKey, artistName || artistKey, u, cached, lfmHash, nowSec],
+          args: [
+            artistKey,
+            artistName || artistKey,
+            entry.originalUrl,
+            entry.cachedUrl,
+            lfmHash,
+            nowSec,
+          ],
         });
         added += r.rowsAffected ?? 0;
       }
@@ -714,25 +741,17 @@ async function main(): Promise<void> {
     console.log("=".repeat(58));
   });
 
-  const shutdown = () => {
+  process.on("SIGINT", () => {
     console.log("\n[Admin] Shutting down...");
-    server.closeAllConnections?.();
     server.close(() => {
-      try {
-        getDb().close();
-      } catch {
-        // ignore close errors
-      }
+      getDb().close();
+      process.exit(0);
     });
-    // Fallback if anything keeps the event loop alive (unref so normal exit happens first)
-    setTimeout(() => process.exit(0), 1_500).unref();
-  };
-
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  });
 }
 
 main().catch((err) => {
   console.error("[Admin] Startup error:", err);
   process.exit(1);
 });
+
