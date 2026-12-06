@@ -1,17 +1,16 @@
-# Gunakan Python 3.11 versi slim (lebih kecil, tanpa GUI)
-FROM python:3.11-slim
+# Lightweight Node.js 22 image (no GUI, no Python)
+FROM node:22-slim
 
-# Set working directory di dalam container
 WORKDIR /app
 
-# Install dependencies dulu (layer ini di-cache, tidak perlu rebuild jika kode berubah)
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install dependencies first (cached Docker layer unless package*.json changes)
+COPY package.json package-lock.json ./
+RUN npm ci
 
+# Copy TypeScript source and config, compile to dist/, then prune devDependencies
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
 
-# Copy semua file project (kecuali yang ada di .dockerignore)
-# image_cache.json ikut disertakan agar tidak perlu scrape Last.FM di server
-COPY . .
-
-# Jalankan script dengan flag -u (unbuffered output agar log langsung terlihat)
-CMD ["python", "-u", "upstats.py"]
+# Run compiled TypeScript worker
+CMD ["node", "dist/index.js"]

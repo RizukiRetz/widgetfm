@@ -2,7 +2,8 @@
 
 Real-time Discord profile widget that displays your **stats.fm** listening stats and top artists — with album art sourced from Lanyard, Spotify, and stats.fm (no Last.FM API key required).
 
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![Node.js](https://img.shields.io/badge/node-22%2B-green)
+![TypeScript](https://img.shields.io/badge/typescript-strict-blue)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
 > [!WARNING]
@@ -25,23 +26,24 @@ Real-time Discord profile widget that displays your **stats.fm** listening stats
 
 ## Features
 
-- **Listening Stats widget** — Now Playing / Last Played track, scrobble count, play count subtitle, and six fully configurable stat slots (scrobbles, top artists/tracks/albums, hours/minutes listened, etc.)
+- **Listening Stats widget** — Now Playing / Last Played track, scrobble count, play count subtitle (with 5-layer Spotify Track ID resolution), and six fully configurable stat slots (scrobbles, top artists/tracks/albums, hours/minutes listened, etc.)
 - **Top Artists widget** — Your top 5 artists across three time ranges (All Time / 6 Months / 30 Days), rotating every 25 seconds
-- **Three-source album art priority chain** — Lanyard (Discord Rich Presence, 640×640) → stats.fm API v2 → Spotify API (automatic fallback per track)
-- **Dynamic artist images** — Scraped from Last.FM's photo gallery, with AudioDB as a fallback; served through [wsrv.nl](https://wsrv.nl) for consistent sizing
-- **Smart image caching** — Locally built cache is bundled into the Docker image so the server never needs to scrape Last.FM directly
-- **Configurable stat slots** — All six stat display slots are configurable from `config.py` without touching any other code
-- **24/7 deployment** — Ships with a `Dockerfile` and a guide for [Fly.io](https://fly.io) free-tier hosting
+- **Album art priority chain** — Lanyard (Discord Rich Presence, 640×640) → Spotify API → stats.fm API v2 (automatic fallback per track)
+- **Dynamic artist images** — Last.FM photo gallery (fail-fast `3.5s` with `15m` circuit breaker on challenge/406) → parallel fallback to exact Spotify Artist ID + TheAudioDB; `bannermini` falls back to Lanyard/Spotify song cover art when an artist has no photos
+- **Turso / libSQL image database** — Artist pools and hash blacklists persist in Turso (`@libsql/client`), with `file:./dev.db` for zero-config local development; successful pools never expire (`IMAGE_CACHE_TTL_DAYS = 0`), empty pools retry every 10 hours
+- **Configurable stat slots** — All six stat display slots are configurable from `src/config.ts` without touching any other code
+- **24/7 deployment** — Ships with a `node:22-slim` `Dockerfile` and a guide for [Fly.io](https://fly.io) (`iad` region)
 
 ---
 
 ## Prerequisites
 
-- Python 3.11 or later (download from [python.org](https://www.python.org/downloads/))
+- Node.js 22 or later (download from [nodejs.org](https://nodejs.org/))
 - Git (download from [git-scm.com](https://git-scm.com/downloads))
 - A [stats.fm](https://stats.fm) account with public stats/streams (no API key required)
 - Two Discord Applications (one per widget)
-- *(Optional)* A [Spotify](https://developer.spotify.com/dashboard) app — for currently-playing verification and album art fallback
+- *(Optional)* A [Turso](https://turso.tech) free-tier database for 24/7 cloud deployment (local dev uses `file:./dev.db` automatically)
+- *(Optional)* A [Spotify](https://developer.spotify.com/dashboard) app — for currently-playing verification, exact artist photo fallback, and album art fallback
 - *(Optional)* A [Fly.io](https://fly.io) account for 24/7 hosting
 
 ---
@@ -79,17 +81,21 @@ git clone https://github.com/RizukiRetz/widgetfm.git
 # 2. Enter the project folder
 cd widgetfm
 
-# 3. Install dependencies
-pip install -r requirements.txt
+# 3. Install dependencies & compile TypeScript
+npm install
+npm run build
 
 # 4. Create your config file
 cp .env.example .env    # Windows: copy .env.example .env
+
+# 5. Seed artist images into local SQLite (or Turso if TURSO_DATABASE_URL is set)
+npm run seed
 ```
 
-After filling in `.env`, run the script:
+After filling in `.env`, run the worker:
 
 ```bash
-python upstats.py
+npm start
 ```
 
 On Windows you can also double-click `run.bat`.
@@ -247,47 +253,40 @@ Copy `.env.example` to `.env` and fill in your credentials:
 | `BOT_TOKEN` | ✅ | Discord Developer Portal → Application #1 → Bot → Reset Token |
 | `TOPARTISTS_APPLICATION_ID` | ✅ | Discord Developer Portal → Application #2 → General Information |
 | `TOPARTISTS_BOT_TOKEN` | ✅ | Discord Developer Portal → Application #2 → Bot → Reset Token |
-| `DISCORD_IMAGE_WEBHOOK_URL` | ⚪ Optional | Required when `IMGFIXER_ENABLED = True` in `config.py` |
+| `TURSO_DATABASE_URL` | ⚪ Optional | Defaults to `file:./dev.db` locally; set `libsql://...` for Turso cloud on Fly.io |
+| `TURSO_AUTH_TOKEN` | ⚪ Optional | Required only when using a remote `libsql://` Turso database |
 | `SPOTIFY_CLIENT_ID` | ⚪ Optional | [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) — currently-playing / art fallback |
 | `SPOTIFY_CLIENT_SECRET` | ⚪ Optional | Same app as above |
-| `SPOTIFY_REFRESH_TOKEN` | ⚪ Optional | Run `python spotify_auth.py` once after setting the two above |
+| `SPOTIFY_REFRESH_TOKEN` | ⚪ Optional | Run `npm run spotify-auth` once after setting the two above |
 
-Additional settings (intervals, stat slot types, rotation, `TA_SUBTITLE3`, image pool size, blacklisted image hashes) can be tuned in [`config.py`](config.py).
+Additional settings (intervals, stat slot types, rotation, `TA_SUBTITLE3`, image pool size, fail-fast timeouts, initial blacklisted hashes) can be tuned in [`src/config.ts`](src/config.ts).
 
 ---
 
 ## Spotify Setup (Optional)
 
-Spotify is used as a fallback album art source when Last.FM has no artwork for a track.
+Spotify is used for live playback verification, exact artist photo fallback, and album art.
 
 1. Create a Spotify app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard)
 2. Add `http://127.0.0.1:8888/callback` as a Redirect URI in the app settings
 3. Copy `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` to `.env`
-4. Run `python spotify_auth.py` once — it opens a browser and saves your refresh token automatically
+4. Run `npm run spotify-auth` once — it opens a browser and saves your refresh token automatically
 
 ---
 
-## Fly.io Deployment (24/7 free hosting)
+## Fly.io Deployment (24/7 hosting)
 
-See [`deploy_flyioEN.md`](deploy_flyioEN.md) for the full step-by-step guide.
+See [`deploy_flyioEN.md`](deploy_flyioEN.md) (or [`deploy_flyioID.md`](deploy_flyioID.md)) for the full step-by-step guide.
 
 ---
 
-## Image cache
+## Artist Image Database (Turso / libSQL)
 
-`image_cache.json` stores image URLs scraped from Last.FM, keyed by artist name, with a 30-day TTL. It is committed to Git and bundled into Docker images on deploy. To refresh stale images, run the script locally for a while and then re-deploy.
+Artist image pools are stored in SQLite/Turso (`artist_images`, `artist_fetch_state`, `blacklisted_hashes`, and `track_id_map`):
 
-### Blacklisting wrong images
-
-If a wrong photo appears in a widget, copy the 32-char hash from the `wsrv.nl` URL shown in the script's log output and add it to `BLACKLISTED_HASHES` in [`config.py`](config.py):
-
-```python
-BLACKLISTED_HASHES: set[str] = {
-    "309a64bc97a0c73ac25968e6b4f0aa69",  # wrong photo uploaded to Artist X's Last.FM page
-}
-```
-
-The blacklist is applied both during scraping and retroactively when loading from cache.
+- `image_cache.json` is kept in the repository as an initial seed archive (`npm run seed` is idempotent and automatically merges casing duplicates like `Almost Monday` / `almost monday`).
+- Successful pools are permanent (`expires_at = NULL`). Empty/failed pools retry automatically every **10 hours**.
+- Blacklisted MD5 hashes live in the `blacklisted_hashes` table (seeded from `INITIAL_BLACKLISTED_HASHES` in [`src/config.ts`](src/config.ts)) and are checked before every insert and lookup.
 
 ---
 

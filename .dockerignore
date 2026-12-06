@@ -1,34 +1,37 @@
-# File sensitif — JANGAN ikut masuk Docker image
+# Sensitive credentials — NEVER bundle into Docker image
 .env
 
-# Cache gambar DISERTAKAN dalam image (jangan di-exclude!)
-# Ini mencegah script scraping Last.FM di server yang bisa diblokir
-# image_cache.json  ← dibiarkan agar ikut masuk Docker image
-artistimg.json
-debug.json
-statsartistdummy.json
+# Dependencies & build output (installed/built fresh inside image)
+node_modules/
+dist/
 
-# File testing & debug
-debug_payload.py
-fix_icons.py
-update.py
-profiletest.json
-pushtest.json
-trackstest.json
-tracktest2.json
+# Local SQLite database (production uses remote Turso via TURSO_DATABASE_URL)
+dev.db
+dev.db-wal
+dev.db-shm
 
-# File Windows
-run.bat
-*.bat
-
-# Python cache
+# Legacy Python files & caches
+*.py
+requirements.txt
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
 
-# Assets lokal (tidak dipakai di server)
+# Local-only scripts, admin UI, tests, and debug artifacts
+admin/
+scripts/
+test/
+image_cache.json
+artistimg.json
+debug.json
+*.bat
+
+# Local assets & documentation
+assets/
+showcase/
 icon/
-
-# Docs
-README.md
 *.md
+.git/
+.fly/
+.kilo/

@@ -1,145 +1,87 @@
-# 🚀 Panduan Deploy WidgetFM ke Fly.io
+# 🚀 Panduan Deploy WidgetFM ke Fly.io (TypeScript + Turso)
 
 ## Prasyarat
-- Akun [Fly.io](https://fly.io) (bisa daftar dengan GitHub)
-- Fly.io mungkin meminta kartu kredit untuk verifikasi — **tidak akan dicharge** selama di dalam free tier
+
+- Akun [Fly.io](https://fly.io) (region **`iad`** — Ashburn, VA dipakai di `fly.toml` karena lebih murah, aman di bawah ambang tagihan $5, dan lebih dekat ke API Discord/Lanyard)
+- Database free-tier [Turso](https://turso.tech) bernama `widgetfm` (karena disk Fly.io bersifat ephemeral tanpa volume, Turso menyimpan permanen pool gambar artis dan `track_id_map`)
 
 ---
 
-## Langkah 1 — Install flyctl (CLI Fly.io)
+## Langkah 1 — Buat & Seed Database Turso (`widgetfm`)
 
-Buka **PowerShell** dan jalankan:
-
-```powershell
-winget install flyctl
-```
-
-Atau download manual dari: https://fly.io/docs/hands-on/install-flyctl/
-
-Verifikasi instalasi:
-```powershell
-flyctl version
-```
-
----
-
-## Langkah 2 — Login ke Fly.io
-
-```powershell
-flyctl auth login
-```
-
-Browser akan terbuka untuk login/signup.
+1. Login ke [app.turso.tech](https://app.turso.tech) lalu buat database baru bernama **`widgetfm`**.
+2. Salin **Database URL** (`libsql://widgetfm-<org>.turso.io`) dan buat **Auth Token** (Read & Write).
+3. Masukkan keduanya ke file `.env` lokal:
+   ```env
+   TURSO_DATABASE_URL=libsql://widgetfm-<org>.turso.io
+   TURSO_AUTH_TOKEN=eyJ...
+   ```
+4. Seed `image_cache.json` ke Turso satu kali dari laptop (idempoten, aman dijalankan ulang):
+   ```powershell
+   npm install
+   npm run seed
+   ```
 
 ---
 
-## Langkah 3 — Inisialisasi App (jalankan dari folder widgetfm)
+## Langkah 2 — Set Secrets di Fly.io
+
+**JANGAN taruh `.env` di server / Docker image** — gunakan Fly.io secrets:
 
 ```powershell
-cd e:\Bot\widgetfm
-flyctl launch --no-deploy
-```
-
-Fly.io akan bertanya:
-- **App name**: masukkan nama unik, misal `widgetfm-rizukiretz`
-- **Region**: pilih `sin` (Singapore) — terdekat ke Indonesia
-- **Would you like to set up a PostgreSQL database?**: **No**
-- **Would you like to set up an Upstash Redis database?**: **No**
-
-Ini akan membuat file `fly.toml` secara otomatis.
-
----
-
-## Langkah 4 — Set Secrets (API Keys & Tokens)
-
-**JANGAN taruh .env di server** — gunakan Fly.io secrets sebagai gantinya.
-Secrets disimpan terenkripsi di Fly.io dan tidak akan pernah terlihat setelah di-set.
-
-```powershell
-flyctl secrets set `
+flyctl secrets set -a widgetfm-rizuki `
   STATSFM_USERNAME="(username stats.fm kamu)" `
   USER_ID="(Discord user ID kamu)" `
   APPLICATION_ID="(Application ID widget Listening Stats)" `
   BOT_TOKEN="(Bot Token widget Listening Stats)" `
   TOPARTISTS_APPLICATION_ID="(Application ID widget Top Artists)" `
-  TOPARTISTS_BOT_TOKEN="(Bot Token widget Top Artists)"
+  TOPARTISTS_BOT_TOKEN="(Bot Token widget Top Artists)" `
+  TURSO_DATABASE_URL="libsql://widgetfm-<org>.turso.io" `
+  TURSO_AUTH_TOKEN="(Turso auth token kamu)"
 ```
 
-**Secrets opsional** — tambahkan hanya jika kamu menggunakan fitur ini:
+**Secrets Spotify (opsional, sangat disarankan untuk exact artist photo & live playback):**
 
 ```powershell
-# Spotify — fallback album art / currently-playing (jalankan spotify_auth.py di lokal dulu)
-flyctl secrets set `
+# Jalankan `npm run spotify-auth` di lokal dulu untuk mendapatkan SPOTIFY_REFRESH_TOKEN
+flyctl secrets set -a widgetfm-rizuki `
   SPOTIFY_CLIENT_ID="(Spotify Client ID)" `
   SPOTIFY_CLIENT_SECRET="(Spotify Client Secret)" `
   SPOTIFY_REFRESH_TOKEN="(Spotify Refresh Token)"
-
-# imgfixer — wajib hanya jika IMGFIXER_ENABLED = True di config.py
-flyctl secrets set DISCORD_IMAGE_WEBHOOK_URL="https://discord.com/api/webhooks/..."
 ```
 
-> Lihat file `.env.example` untuk deskripsi lengkap setiap variabel.
-
-> ⚠️ **Spotify auth harus dilakukan di lokal.** `spotify_auth.py` membuka browser dan menjalankan HTTP server lokal — tidak bisa berjalan di Fly.io. Dapatkan refresh token di lokal dulu (`python spotify_auth.py`), lalu tambahkan sebagai secret di atas.
-
-> ℹ️ **Value di file `.env` menggunakan tanda kutip sebagai delimiter** (`KEY='value'` atau `KEY="value"`). Library `python-dotenv` otomatis menghapus tanda kutip tersebut saat berjalan di lokal. Saat set Fly.io secrets, paste **hanya nilai tokennya saja — tanpa tanda kutip pembungkusnya**.
-> Contoh: jika `.env` berisi `SPOTIFY_REFRESH_TOKEN='AQDxxxxx'`, maka command Fly.io yang benar adalah `flyctl secrets set SPOTIFY_REFRESH_TOKEN="AQDxxxxx"` (tanpa single quote).
-
----
-
-## Langkah 4b — Menambahkan Secrets ke App yang Sudah Ter-deploy
-
-Jika kamu sudah deploy sebelumnya dan ingin menambahkan secrets baru (misal Spotify keys yang baru ditambahkan):
-
+Cek daftar nama secret yang sudah terpasang:
 ```powershell
-# Set satu atau beberapa secrets — Fly.io akan otomatis redeploy
-flyctl secrets set `
-  SPOTIFY_CLIENT_ID="..." `
-  SPOTIFY_CLIENT_SECRET="..." `
-  SPOTIFY_REFRESH_TOKEN="..."
-```
-
-Untuk menambahkan beberapa secrets sekaligus tanpa memicu redeploy berulang, gabungkan dalam satu command seperti di atas — Fly.io hanya redeploy sekali.
-
-Untuk melihat secrets yang sudah ter-set (nilainya tersembunyi):
-```powershell
-flyctl secrets list
+flyctl secrets list -a widgetfm-rizuki
 ```
 
 ---
 
-## Langkah 5 — Deploy
+## Langkah 3 — Deploy ke Region `iad` & Hapus Machine Lama di `sin` (Jika Ada)
 
-```powershell
-flyctl deploy
-```
+> ⚠️ **Matikan instance lokal (`npm start` / `python upstats.py`) sebelum deploy** agar tidak terjadi double-PATCH ke Discord.
 
-Fly.io akan:
-1. Build Docker image dari `Dockerfile`
-2. Push ke registry Fly.io
-3. Deploy ke server di Singapore
-4. Script langsung berjalan otomatis
-
----
-
-## Monitoring — Cek Log Real-Time
-
-```powershell
-flyctl logs
-```
-
-Output normal saat startup:
-```
-=======================================================
-   WidgetFM — Starting
-   Listening Stats : ✓ fast=20s / slow=60s
-   Top Artists     : ✓ rotate=ON | All Time → 6 Months → 30 Days | 25s/step
-=======================================================
-[Cache] Global cache ready: 12 artist(s) cached
-[LS] Thread started
-[LS] Status: Now Playing | Some Song — Some Artist
-[LS] Discord → 204 | Rate: 2/3 remaining, resets in 20.0s
-```
+1. Cek machine yang ada saat ini:
+   ```powershell
+   flyctl machine list -a widgetfm-rizuki
+   ```
+   Jika masih ada machine lama di region `sin`, stop dulu sebelum cutover:
+   ```powershell
+   flyctl machine stop <id_machine_sin> -a widgetfm-rizuki
+   ```
+2. Deploy (`fly.toml` sudah diarahkan ke `primary_region = 'iad'`, `node:22-slim`, 256 MB RAM):
+   ```powershell
+   flyctl deploy -a widgetfm-rizuki
+   ```
+3. Pastikan tepat 1 machine aktif di `iad` dan log normal:
+   ```powershell
+   flyctl machine list -a widgetfm-rizuki
+   flyctl logs -a widgetfm-rizuki
+   ```
+4. Setelah terverifikasi berjalan normal, hapus permanen machine lama di `sin` (jika tadi ada):
+   ```powershell
+   flyctl machine destroy <id_machine_sin> --force -a widgetfm-rizuki
+   ```
 
 ---
 
@@ -147,58 +89,10 @@ Output normal saat startup:
 
 | Perintah | Fungsi |
 |---|---|
-| `flyctl logs` | Lihat log real-time |
-| `flyctl status` | Cek status app (running/stopped) |
-| `flyctl restart` | Restart script |
-| `flyctl secrets list` | Lihat nama secrets (nilai tersembunyi) |
-| `flyctl secrets set KEY=VALUE` | Update satu secret |
-| `flyctl scale count 0` | Stop server (sebelum run lokal) |
-| `flyctl scale count 1` | Pastikan 1 instance berjalan |
-| `flyctl deploy` | Re-deploy setelah ada perubahan kode atau cache |
-| `flyctl open` | Buka dashboard web Fly.io |
-
----
-
-## Catatan Penting
-
-### Image Cache
-
-`image_cache.json` di-commit ke repository dan dibundel ke Docker image saat deploy.
-Setiap URL gambar artist di-cache selama 30 hari (bisa diubah di `config.py`).
-Untuk refresh cache yang expired, jalankan script di lokal beberapa saat lalu re-deploy.
-
-> ⚠️ **Scraping Last.FM dari Fly.io:** IP datacenter Fly.io kemungkinan di-rate-limit oleh Last.FM untuk scraping gambar. Karena `image_cache.json` sudah dibundel saat deploy, server tidak perlu scraping untuk artist yang sudah di-cache. Untuk artist baru yang belum ter-cache atau cache-nya sudah expired, fallback-nya adalah tidak ada gambar — widget akan menampilkan gambar default fallback-nya.
-
-### Running Lokal vs Server
-
-**Jangan jalankan script di lokal dan di server secara bersamaan.**
-Keduanya akan meng-patch widget Discord yang sama secara simultan, menyebabkan konflik dan konsumsi rate limit dua kali lipat.
-
-Alur yang disarankan:
-1. `flyctl scale count 0` — stop server
-2. Jalankan di lokal untuk testing atau build cache
-3. `flyctl deploy` — re-deploy (otomatis start server dengan 1 instance)
-
-### Auto-restart
-Fly.io otomatis me-restart container jika crash. Script tidak akan mati permanen.
-
-### Free Tier Fly.io
-- 3 shared-cpu-1x VM (256MB RAM) — **gratis selamanya**
-- Script ini hanya butuh ~30MB RAM dan hampir 0% CPU
-- Masuk jauh di bawah batas free tier
-
----
-
-## Jika Ada Error saat Deploy
-
-```powershell
-# Lihat detail error
-flyctl logs --tail
-
-# Build ulang tanpa cache
-flyctl deploy --no-cache
-
-# Reset app dan coba lagi
-flyctl apps destroy widgetfm-rizukiretz
-flyctl launch --no-deploy
-```
+| `flyctl logs -a widgetfm-rizuki` | Lihat log real-time |
+| `flyctl status -a widgetfm-rizuki` | Cek status app |
+| `flyctl machine list -a widgetfm-rizuki` | Cek daftar machine & region |
+| `flyctl secrets list -a widgetfm-rizuki` | Lihat nama secrets (nilai tersembunyi) |
+| `flyctl scale count 0 -a widgetfm-rizuki` | Stop server (sebelum run lokal) |
+| `flyctl scale count 1 --region iad -a widgetfm-rizuki` | Pastikan 1 machine berjalan di `iad` |
+| `flyctl deploy -a widgetfm-rizuki` | Re-deploy setelah ada perubahan kode |
