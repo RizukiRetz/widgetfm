@@ -244,6 +244,187 @@
     .toast.show { display: block; }
     .muted { color: var(--muted); }
     .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+    /* ── Modals ─────────────────────────────────────────────────────────────── */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 12, 0.74);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 60;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 680px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+    }
+    .modal.modal-sm { max-width: 540px; }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel2);
+    }
+    .modal-header h3 { margin: 0; font-size: 16px; }
+    .modal-close {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1;
+      padding: 2px 6px;
+      cursor: pointer;
+    }
+    .modal-close:hover { color: var(--text); }
+    .modal-body {
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: var(--panel2);
+    }
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .mono-textarea {
+      font-family: ui-monospace, Consolas, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      word-break: break-all;
+      resize: vertical;
+    }
+    .edit-modal-grid {
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 620px) {
+      .edit-modal-grid { grid-template-columns: 1fr; }
+    }
+    .preview-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+    }
+    .preview-box {
+      width: 210px;
+      height: 210px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background:
+        repeating-conic-gradient(#13161f 0% 25%, #0c0e14 0% 50%) 50% / 16px 16px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .preview-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .preview-placeholder {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      padding: 12px;
+    }
+    .preview-meta {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .preview-meta a { color: #8ea1ff; text-decoration: none; }
+    .preview-meta a:hover { text-decoration: underline; }
+    .crop-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .crop-pills span { font-size: 11px; color: var(--muted); }
+    .crop-pill {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 999px;
+      background: var(--bg);
+    }
+    .crop-pill.active {
+      border-color: var(--accent);
+      color: #a5b4fc;
+      background: rgba(88, 101, 242, 0.16);
+    }
+    .preview-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .preview-strip-item {
+      width: 72px;
+      height: 72px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0a0c10;
+      overflow: hidden;
+      position: relative;
+    }
+    .preview-strip-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .preview-strip-item.broken {
+      border-color: var(--red);
+    }
+    .preview-strip-item.broken::after {
+      content: "ERR";
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(237, 66, 69, 0.25);
+      color: #ff999b;
+      font-size: 11px;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -274,6 +455,84 @@
     </main>
   </div>
 
+  <!-- Edit Image URL Modal -->
+  <div id="editUrlModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editUrlTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="editUrlTitle">Edit Image URL</h3>
+        <button type="button" class="modal-close" data-close-modal="editUrlModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="edit-modal-grid">
+          <div class="preview-col">
+            <div class="preview-box" id="editPreviewBox">
+              <img id="editPreviewImg" alt="Preview" style="display:none;" />
+              <div id="editPreviewPlaceholder" class="preview-placeholder">No valid URL</div>
+            </div>
+            <div class="preview-meta">
+              <span id="editPreviewStatus" class="badge">Idle</span>
+              <a id="editPreviewLink" href="#" target="_blank" rel="noreferrer" style="display:none;">Open ↗</a>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label" for="editUrlTextarea">Image URL</label>
+            <textarea id="editUrlTextarea" class="mono-textarea" rows="5" placeholder="https://…"></textarea>
+
+            <div class="check-row">
+              <label><input id="editWrapWsrvChk" type="checkbox" /> Wrap with wsrv.nl (300×300 square crop)</label>
+            </div>
+
+            <div id="editWsrvCropRow" class="crop-pills" style="display:none;">
+              <span>Crop focus:</span>
+              <button type="button" class="crop-pill" data-crop="entropy">entropy</button>
+              <button type="button" class="crop-pill" data-crop="attention">attention</button>
+              <button type="button" class="crop-pill" data-crop="top">top</button>
+              <button type="button" class="crop-pill" data-crop="center">center</button>
+            </div>
+
+            <div id="editHashMeta" class="muted" style="font-size:11px;margin-top:10px;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="editUrlResetBtn" style="margin-right:auto;">Reset</button>
+        <button type="button" data-close-modal="editUrlModal">Cancel</button>
+        <button type="button" id="editUrlSaveBtn" class="primary">Save URL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add New Artist Manually Modal -->
+  <div id="addArtistModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addArtistTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="addArtistTitle">Add Artist Manually</h3>
+        <button type="button" class="modal-close" data-close-modal="addArtistModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label" for="newArtistNameInput">Artist Name</label>
+          <input id="newArtistNameInput" type="text" placeholder="e.g. Holly Humberstone" autocomplete="off" />
+          <div id="newArtistKeyPreview" class="muted" style="font-size:11px;margin-top:5px;"></div>
+        </div>
+
+        <div>
+          <label class="field-label" for="newArtistUrlsTextarea">Image URL(s) <span class="muted" style="font-weight:400;">(optional — one per line)</span></label>
+          <textarea id="newArtistUrlsTextarea" class="mono-textarea" rows="4" placeholder="Paste one or more https:// image URLs (one per line)…&#10;Leave empty to open artist page &amp; Re-fetch Pool."></textarea>
+          <div class="check-row">
+            <label><input id="newArtistWrapWsrvChk" type="checkbox" /> Crop 300×300 via wsrv.nl</label>
+          </div>
+          <div id="newArtistPreviewStrip" class="preview-strip"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" data-close-modal="addArtistModal">Cancel</button>
+        <button type="button" id="addArtistSubmitBtn" class="primary">Open Artist</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -281,7 +540,12 @@
       filter: "all",
       query: "",
       selectedKey: null,
+      currentArtist: null,
       deadStatus: new Map(),
+      editModal: {
+        id: null,
+        originalUrl: "",
+      },
     };
 
     function toast(msg) {
@@ -366,19 +630,25 @@
     }
 
     async function selectArtist(artistKey) {
-      state.selectedKey = artistKey;
+      const normalized = String(artistKey ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+      state.selectedKey = normalized;
       state.deadStatus.clear();
       document.querySelectorAll(".artist-row").forEach((r) => {
-        r.classList.toggle("active", r.dataset.key === artistKey);
+        r.classList.toggle("active", r.dataset.key === normalized);
       });
 
       const main = document.getElementById("mainPanel");
       main.innerHTML = `<div class="card muted">Loading ${esc(artistKey)}…</div>`;
       const data = await api(`/api/artist?key=${encodeURIComponent(artistKey)}`);
+      state.selectedKey = data.artistKey;
+      document.querySelectorAll(".artist-row").forEach((r) => {
+        r.classList.toggle("active", r.dataset.key === data.artistKey);
+      });
       renderArtist(data);
     }
 
     function renderArtist(data) {
+      state.currentArtist = data;
       const main = document.getElementById("mainPanel");
       const activeImgs = data.images.filter((i) => !i.isBlacklisted);
       const fsInfo = data.fetchState
@@ -421,10 +691,10 @@
                       : `<button class="danger" onclick="blacklistImg(${img.id}, ${img.lastfmHash ? "false" : "true"})">${img.lastfmHash ? "Blacklist Hash" : "Delete"}</button>`
                     }
                     ${isDirectLfm && !img.isBlacklisted
-                      ? `<button onclick="migrateToWsrv(${img.id}, '${esc(img.cachedUrl)}')">→ wsrv</button>`
+                      ? `<button onclick="migrateToWsrv(${img.id})">→ wsrv</button>`
                       : ""
                     }
-                    <button onclick="editImgUrl(${img.id}, '${esc(img.cachedUrl)}')">Edit URL</button>
+                    <button onclick="openEditUrlModal(${img.id})">Edit URL</button>
                   </div>
                 </div>
               </div>
@@ -523,29 +793,217 @@
       } catch (e) { toast(`Error: ${e.message}`); }
     };
 
-    window.migrateToWsrv = async (id, url) => {
+    function toWsrvSquareClient(rawUrl) {
+      if (!rawUrl || rawUrl.startsWith("https://wsrv.nl/")) return rawUrl;
+      const clean = rawUrl.replace(/^https?:\/\//i, "");
+      return `https://wsrv.nl/?url=${clean}&w=300&h=300&fit=cover&a=entropy&output=jpg&q=80`;
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("open");
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("open");
+    }
+
+    function closeAllModals() {
+      document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+    }
+
+    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+    });
+
+    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) backdrop.classList.remove("open");
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllModals();
+    });
+
+    window.migrateToWsrv = async (id) => {
+      const img = state.currentArtist?.images?.find((x) => x.id === id);
+      if (!img) return;
       try {
         await api("/api/images/update-url", {
           method: "POST",
-          body: JSON.stringify({ id, url, wrapWsrv: true }),
+          body: JSON.stringify({ id, url: img.cachedUrl, wrapWsrv: true }),
         });
         toast("Converted direct URL → wsrv.nl 300×300");
         await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
       } catch (e) { toast(`Error: ${e.message}`); }
     };
 
-    window.editImgUrl = async (id, currentUrl) => {
-      const next = prompt("Enter replacement image URL:", currentUrl);
-      if (!next || next.trim() === currentUrl) return;
+    // ── Edit URL Modal with Live Image Preview ──────────────────────────────
+    let editPreviewTimer = null;
+
+    function getEffectiveEditUrl() {
+      const raw = document.getElementById("editUrlTextarea").value.trim();
+      const wrap = document.getElementById("editWrapWsrvChk").checked;
+      if (!/^https?:\/\//i.test(raw)) return "";
+      return wrap ? toWsrvSquareClient(raw) : raw;
+    }
+
+    function syncEditWsrvPills(rawUrl) {
+      const row = document.getElementById("editWsrvCropRow");
+      const wrapChk = document.getElementById("editWrapWsrvChk");
+      const isWsrv = /^https:\/\/wsrv\.nl\//i.test(rawUrl);
+      wrapChk.disabled = isWsrv;
+      if (isWsrv) wrapChk.checked = false;
+      row.style.display = isWsrv ? "flex" : "none";
+
+      if (isWsrv) {
+        const m = /[?&]a=([^&]+)/i.exec(rawUrl);
+        const curCrop = m ? decodeURIComponent(m[1]).toLowerCase() : "";
+        row.querySelectorAll(".crop-pill").forEach((pill) => {
+          pill.classList.toggle("active", pill.dataset.crop === curCrop);
+        });
+      }
+    }
+
+    function updateEditPreview() {
+      const raw = document.getElementById("editUrlTextarea").value.trim();
+      syncEditWsrvPills(raw);
+
+      const previewUrl = getEffectiveEditUrl();
+      const imgEl = document.getElementById("editPreviewImg");
+      const placeholder = document.getElementById("editPreviewPlaceholder");
+      const statusEl = document.getElementById("editPreviewStatus");
+      const linkEl = document.getElementById("editPreviewLink");
+
+      if (!previewUrl) {
+        imgEl.style.display = "none";
+        imgEl.removeAttribute("src");
+        placeholder.style.display = "block";
+        placeholder.textContent = raw ? "URL must start with http:// or https://" : "Enter an image URL";
+        statusEl.className = "badge warn";
+        statusEl.textContent = "Invalid URL";
+        linkEl.style.display = "none";
+        return;
+      }
+
+      statusEl.className = "badge";
+      statusEl.textContent = "Loading…";
+      placeholder.style.display = "none";
+      linkEl.href = previewUrl;
+      linkEl.style.display = "inline";
+
+      imgEl.onload = () => {
+        if (imgEl.dataset.pendingSrc !== previewUrl) return;
+        imgEl.style.display = "block";
+        placeholder.style.display = "none";
+        statusEl.className = "badge ok";
+        statusEl.textContent = `OK · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
+      };
+      imgEl.onerror = () => {
+        if (imgEl.dataset.pendingSrc !== previewUrl) return;
+        imgEl.style.display = "none";
+        placeholder.style.display = "block";
+        placeholder.textContent = "Failed to load image preview";
+        statusEl.className = "badge err";
+        statusEl.textContent = "Load failed";
+      };
+
+      imgEl.dataset.pendingSrc = previewUrl;
+      imgEl.src = previewUrl;
+    }
+
+    window.openEditUrlModal = (id) => {
+      const img = state.currentArtist?.images?.find((x) => x.id === id);
+      if (!img) return;
+      state.editModal.id = img.id;
+      state.editModal.originalUrl = img.cachedUrl;
+
+      const ta = document.getElementById("editUrlTextarea");
+      const wrapChk = document.getElementById("editWrapWsrvChk");
+      const metaEl = document.getElementById("editHashMeta");
+
+      ta.value = img.cachedUrl;
+      wrapChk.checked = false;
+      metaEl.textContent = [
+        `ID: #${img.id}`,
+        `Source: ${img.source}`,
+        img.lastfmHash ? `Hash: ${img.lastfmHash}` : null,
+      ].filter(Boolean).join(" · ");
+
+      openModal("editUrlModal");
+      updateEditPreview();
+      setTimeout(() => {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }, 20);
+    };
+
+    document.getElementById("editUrlTextarea").addEventListener("input", () => {
+      clearTimeout(editPreviewTimer);
+      editPreviewTimer = setTimeout(updateEditPreview, 250);
+    });
+
+    document.getElementById("editWrapWsrvChk").addEventListener("change", updateEditPreview);
+
+    document.querySelectorAll("#editWsrvCropRow .crop-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ta = document.getElementById("editUrlTextarea");
+        const crop = btn.dataset.crop;
+        let val = ta.value.trim();
+        if (!/^https:\/\/wsrv\.nl\//i.test(val)) return;
+        if (/[?&]a=[^&]*/i.test(val)) {
+          val = val.replace(/([?&])a=[^&]*/i, `$1a=${crop}`);
+        } else {
+          val += `&a=${crop}`;
+        }
+        ta.value = val;
+        updateEditPreview();
+      });
+    });
+
+    document.getElementById("editUrlResetBtn").addEventListener("click", () => {
+      document.getElementById("editUrlTextarea").value = state.editModal.originalUrl;
+      document.getElementById("editWrapWsrvChk").checked = false;
+      updateEditPreview();
+    });
+
+    async function saveEditUrlModal() {
+      const id = state.editModal.id;
+      const raw = document.getElementById("editUrlTextarea").value.trim();
+      const wrapWsrv = document.getElementById("editWrapWsrvChk").checked;
+      if (!/^https?:\/\//i.test(raw)) {
+        toast("Please enter a valid http:// or https:// URL");
+        return;
+      }
+
+      const saveBtn = document.getElementById("editUrlSaveBtn");
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving…";
       try {
         await api("/api/images/update-url", {
           method: "POST",
-          body: JSON.stringify({ id, url: next.trim(), wrapWsrv: false }),
+          body: JSON.stringify({ id, url: raw, wrapWsrv }),
         });
+        closeModal("editUrlModal");
         toast("Image URL updated");
-        await selectArtist(state.selectedKey);
-      } catch (e) { toast(`Error: ${e.message}`); }
-    };
+        await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
+      } catch (e) {
+        toast(`Error: ${e.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save URL";
+      }
+    }
+
+    document.getElementById("editUrlSaveBtn").addEventListener("click", saveEditUrlModal);
+    document.getElementById("editUrlTextarea").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        saveEditUrlModal();
+      }
+    });
 
     async function loadBlacklistView() {
       const main = document.getElementById("mainPanel");
@@ -592,10 +1050,107 @@
       searchTimer = setTimeout(loadList, 180);
     });
 
+    // ── Add New Artist Manually Modal ───────────────────────────────────────
+    let newArtistPreviewTimer = null;
+
+    function parseNewArtistUrls() {
+      const raw = document.getElementById("newArtistUrlsTextarea").value;
+      return raw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s));
+    }
+
+    function updateAddArtistModalState() {
+      const name = document.getElementById("newArtistNameInput").value.trim();
+      const keyPreview = document.getElementById("newArtistKeyPreview");
+      const normKey = name.replace(/\s+/g, " ").toLowerCase();
+      keyPreview.innerHTML = normKey
+        ? `Normalized key: <code>${esc(normKey)}</code>`
+        : "Enter the artist display name (casing will be preserved).";
+
+      const urls = parseNewArtistUrls();
+      const wrap = document.getElementById("newArtistWrapWsrvChk").checked;
+      const submitBtn = document.getElementById("addArtistSubmitBtn");
+      submitBtn.textContent = urls.length
+        ? `Save Artist (${urls.length} URL${urls.length > 1 ? "s" : ""})`
+        : "Open Artist";
+
+      const strip = document.getElementById("newArtistPreviewStrip");
+      if (!urls.length) {
+        strip.innerHTML = "";
+        return;
+      }
+      strip.innerHTML = urls.slice(0, 12).map((u) => {
+        const src = wrap ? toWsrvSquareClient(u) : u;
+        return `<div class="preview-strip-item" title="${esc(src)}"><img src="${esc(src)}" onerror="this.parentElement.classList.add('broken');this.style.display='none'" /></div>`;
+      }).join("");
+    }
+
     document.getElementById("addNewArtistBtn").addEventListener("click", () => {
-      const name = prompt("Enter new artist name:");
-      if (!name || !name.trim()) return;
-      selectArtist(name.trim().toLowerCase());
+      document.getElementById("newArtistNameInput").value = "";
+      document.getElementById("newArtistUrlsTextarea").value = "";
+      document.getElementById("newArtistWrapWsrvChk").checked = false;
+      updateAddArtistModalState();
+      openModal("addArtistModal");
+      setTimeout(() => document.getElementById("newArtistNameInput").focus(), 20);
+    });
+
+    document.getElementById("newArtistNameInput").addEventListener("input", updateAddArtistModalState);
+    document.getElementById("newArtistWrapWsrvChk").addEventListener("change", updateAddArtistModalState);
+    document.getElementById("newArtistUrlsTextarea").addEventListener("input", () => {
+      clearTimeout(newArtistPreviewTimer);
+      newArtistPreviewTimer = setTimeout(updateAddArtistModalState, 250);
+    });
+
+    async function submitAddArtistModal() {
+      const name = document.getElementById("newArtistNameInput").value.trim();
+      if (!name) {
+        toast("Please enter an artist name.");
+        document.getElementById("newArtistNameInput").focus();
+        return;
+      }
+
+      const urls = parseNewArtistUrls();
+      const wrapWsrv = document.getElementById("newArtistWrapWsrvChk").checked;
+      const submitBtn = document.getElementById("addArtistSubmitBtn");
+
+      if (!urls.length) {
+        closeModal("addArtistModal");
+        await selectArtist(name);
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Saving…";
+      try {
+        const r = await api("/api/images/add", {
+          method: "POST",
+          body: JSON.stringify({ artistName: name, urls, wrapWsrv }),
+        });
+        closeModal("addArtistModal");
+        toast(`Added ${r.added} URL(s) for ${name}`);
+        await Promise.all([loadStats(), selectArtist(r.artistKey), loadList()]);
+      } catch (e) {
+        toast(`Error: ${e.message}`);
+      } finally {
+        submitBtn.disabled = false;
+        updateAddArtistModalState();
+      }
+    }
+
+    document.getElementById("addArtistSubmitBtn").addEventListener("click", submitAddArtistModal);
+    document.getElementById("newArtistNameInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitAddArtistModal();
+      }
+    });
+    document.getElementById("newArtistUrlsTextarea").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        submitAddArtistModal();
+      }
     });
 
     loadStats().then(loadList).catch((e) => toast(`Init error: ${e.message}`));
