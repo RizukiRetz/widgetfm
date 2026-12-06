@@ -11,6 +11,7 @@ export interface SpotifyTrackData {
   album: string | null;
   artUrl: string | null;
   trackId: string | null;
+  artistId: string | null;
 }
 
 export interface SpotifyCurrentlyPlaying extends SpotifyTrackData {
@@ -160,6 +161,7 @@ export async function getCurrentlyPlaying(): Promise<SpotifyCurrentlyPlaying> {
     album: null,
     artUrl: null,
     trackId: null,
+    artistId: null,
   };
   if (!isSpotifyUserAvailable || isInCooldown()) return empty;
 
@@ -197,6 +199,11 @@ export async function getCurrentlyPlaying(): Promise<SpotifyCurrentlyPlaying> {
           .join(", ")
       : "";
 
+    const artistId =
+      Array.isArray(item.artists) && typeof item.artists[0]?.id === "string"
+        ? item.artists[0].id.trim() || null
+        : null;
+
     return {
       isPlaying: Boolean(data.is_playing),
       song: String(item.name ?? "").trim() || null,
@@ -204,6 +211,7 @@ export async function getCurrentlyPlaying(): Promise<SpotifyCurrentlyPlaying> {
       album: String(item.album?.name ?? "").trim() || null,
       artUrl: bestImage(item.album?.images),
       trackId: String(item.id ?? "").trim() || null,
+      artistId,
     };
   } catch (err) {
     console.warn(`[Spotify] currently-playing error: ${(err as Error)?.message ?? err}`);
@@ -248,12 +256,18 @@ export async function getRecentlyPlayed(): Promise<SpotifyTrackData | null> {
           .join(", ")
       : "";
 
+    const artistId =
+      Array.isArray(track.artists) && typeof track.artists[0]?.id === "string"
+        ? track.artists[0].id.trim() || null
+        : null;
+
     return {
       song: String(track.name ?? "").trim() || null,
       artist: artists || null,
       album: String(track.album?.name ?? "").trim() || null,
       artUrl: bestImage(track.album?.images),
       trackId: String(track.id ?? "").trim() || null,
+      artistId,
     };
   } catch (err) {
     console.warn(`[Spotify] recently-played error: ${(err as Error)?.message ?? err}`);
@@ -302,8 +316,70 @@ export async function searchTrackAlbumArt(
 }
 
 /**
- * Search Spotify for an artist profile image (640×640 HD).
- * Used as part of the fast parallel fallback when Last.fm gallery fails/cooldowns.
+ * Fetch exact artist profile image (640×640 HD) directly by Spotify Artist ID.
+ * Zero homonym ambiguity (unlike name-based search).
+ */
+export async function getArtistImageById(
+  spotifyArtistId: string,
+  timeoutMs = 2_500
+): Promise<string | null> {
+  if (!isSpotifySearchAvailable || isInCooldown() || !spotifyArtistId) return null;
+
+  const token = await getCcToken();
+  if (!token) return null;
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.spotify.com/v1/artists/${encodeURIComponent(spotifyArtistId)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      timeoutMs
+    );
+    handleRateLimit(res, "artists/by-id");
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    return bestImage(data?.images);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve exact primary artist image via Spotify Track ID:
+ *   GET /v1/tracks/{trackId} → artists[0].id → GET /v1/artists/{artistId}
+ * Guarantees the exact artist even when only Lanyard's spotify.track_id is known.
+ */
+export async function getArtistImageByTrackId(
+  spotifyTrackId: string,
+  timeoutMs = 2_500
+): Promise<string | null> {
+  if (!isSpotifySearchAvailable || isInCooldown() || !spotifyTrackId) return null;
+
+  const token = await getCcToken();
+  if (!token) return null;
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.spotify.com/v1/tracks/${encodeURIComponent(spotifyTrackId)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      timeoutMs
+    );
+    handleRateLimit(res, "tracks/by-id");
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    const artistId =
+      Array.isArray(data?.artists) && typeof data.artists[0]?.id === "string"
+        ? data.artists[0].id.trim()
+        : "";
+    if (!artistId) return null;
+    return getArtistImageById(artistId, timeoutMs);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search Spotify for an artist profile image by name (strict exact name match ONLY).
+ * Refuses partial/similar matches (e.g. "Halilintar Morgen" for "morgen").
  */
 export async function searchArtistImage(
   artistName: string,
@@ -317,7 +393,7 @@ export async function searchArtistImage(
   const query = `artist:${artistName}`;
   try {
     const res = await fetchWithTimeout(
-      `https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=artist&limit=3`,
+      `https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=artist&limit=5`,
       { headers: { Authorization: `Bearer ${token}` } },
       timeoutMs
     );
@@ -328,13 +404,12 @@ export async function searchArtistImage(
     const items: any[] = Array.isArray(data?.artists?.items) ? data.artists.items : [];
     if (items.length === 0) return null;
 
-    // Prefer exact case-insensitive name match
+    // Strict exact case-insensitive name match only — never pick a homonym/partial match
     const targetLower = artistName.trim().toLowerCase();
     const exact = items.find(
       (a) => String(a?.name ?? "").trim().toLowerCase() === targetLower
     );
-    const chosen = exact ?? items[0];
-    return bestImage(chosen?.images);
+    return exact ? bestImage(exact.images) : null;
   } catch {
     return null;
   }

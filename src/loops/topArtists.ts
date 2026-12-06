@@ -77,7 +77,9 @@ export async function runTopArtistsLoop(signal: AbortSignal): Promise<void> {
         // Non-blocking DB/Map lookup — if missing, trigger background fetch & use stats.fm image now
         const fast = await getCachedPoolFast(artistName);
         if (fast.needsFetch) {
-          fetchAndStorePool(artistName, "TA").catch(() => {});
+          fetchAndStorePool(artistName, "TA", {
+            spotifyArtistId: artist.externalIds?.spotify?.[0] ?? null,
+          }).catch(() => {});
         }
 
         const pool = fast.urls;

@@ -23,6 +23,7 @@ export interface StatsFmTrackFields {
   album: string;
   bannerUrl: string | null;
   artistImage: string | null;
+  artistSpotifyId: string | null;
   trackId: number | null;
   spotifyId: string | null;
   spotifyIds: string[];
@@ -42,6 +43,9 @@ export interface StatsFmTopArtistItem {
     name: string;
     image?: string;
     genres?: string[];
+    externalIds?: {
+      spotify?: string[];
+    };
   };
 }
 
@@ -151,6 +155,12 @@ function extractTrackFields(track: any): StatsFmTrackFields {
     ? rawSpIds.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
     : [];
 
+  const rawArtistSpIds = artists[0]?.externalIds?.spotify;
+  const artistSpotifyId =
+    Array.isArray(rawArtistSpIds) && typeof rawArtistSpIds[0] === "string"
+      ? rawArtistSpIds[0].trim() || null
+      : null;
+
   return {
     track: String(track?.name ?? "").trim(),
     artist: artistDisplay,
@@ -158,6 +168,7 @@ function extractTrackFields(track: any): StatsFmTrackFields {
     album: albumName,
     bannerUrl: albumImage || artistImage || null,
     artistImage: artistImage || null,
+    artistSpotifyId,
     trackId: typeof track?.id === "number" ? track.id : null,
     spotifyId: spotifyIds[0] ?? null,
     spotifyIds,

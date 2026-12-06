@@ -16,13 +16,22 @@ import {
   normalizeArtistKey,
 } from "./db.js";
 import { fetchWithTimeout, sleep } from "./http.js";
-import { searchArtistImage } from "./sources/spotify.js";
+import {
+  getArtistImageById,
+  getArtistImageByTrackId,
+  searchArtistImage,
+} from "./sources/spotify.js";
 
 export interface PoolCandidate {
-  source: "lastfm" | "spotify" | "deezer" | "audiodb";
+  source: "lastfm" | "spotify" | "audiodb";
   originalUrl: string;
   cachedUrl: string;
   lastfmHash: string | null;
+}
+
+export interface FetchPoolOptions {
+  spotifyArtistId?: string | null;
+  spotifyTrackId?: string | null;
 }
 
 export interface FastPoolLookup {
@@ -208,44 +217,6 @@ export async function fetchLastFmGalleryFailFast(
   return { candidates, challenged: false };
 }
 
-async function fetchDeezerArtistImage(
-  artistName: string,
-  timeoutMs = FALLBACK_TIMEOUT_MS
-): Promise<PoolCandidate[]> {
-  if (!artistName) return [];
-  try {
-    const res = await fetchWithTimeout(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=3`,
-      { headers: { Accept: "application/json" } },
-      timeoutMs
-    );
-    if (!res.ok) return [];
-    const data = (await res.json()) as any;
-    const list: any[] = Array.isArray(data?.data) ? data.data : [];
-    if (list.length === 0) return [];
-
-    const targetLower = artistName.trim().toLowerCase();
-    const exact = list.find(
-      (a) => String(a?.name ?? "").trim().toLowerCase() === targetLower
-    );
-    const chosen = exact ?? list[0];
-    const pic = String(chosen?.picture_xl ?? chosen?.picture_big ?? "").trim();
-    // Skip Deezer generic default placeholder silhouette
-    if (!pic || pic.includes("/artist//")) return [];
-
-    return [
-      {
-        source: "deezer",
-        originalUrl: pic,
-        cachedUrl: pic,
-        lastfmHash: null,
-      },
-    ];
-  } catch {
-    return [];
-  }
-}
-
 async function fetchAudioDbByName(
   artistName: string,
   timeoutMs = FALLBACK_TIMEOUT_MS
@@ -262,10 +233,11 @@ async function fetchAudioDbByName(
     const artists: any[] = Array.isArray(data?.artists) ? data.artists : [];
     if (artists.length === 0) return [];
 
+    // Strict exact case-insensitive name match only — avoid homonym/partial mismatches
     const targetLower = artistName.trim().toLowerCase();
-    const match =
-      artists.find((a) => String(a?.strArtist ?? "").trim().toLowerCase() === targetLower) ??
-      artists[0];
+    const match = artists.find(
+      (a) => String(a?.strArtist ?? "").trim().toLowerCase() === targetLower
+    );
     if (!match) return [];
 
     const out: PoolCandidate[] = [];
@@ -302,14 +274,38 @@ async function fetchAudioDbByName(
   }
 }
 
+async function resolveSpotifyArtistExact(
+  artistName: string,
+  opts?: FetchPoolOptions
+): Promise<string | null> {
+  // 1. Exact Spotify Artist ID (zero homonym risk)
+  if (opts?.spotifyArtistId) {
+    const byId = await getArtistImageById(opts.spotifyArtistId, FALLBACK_TIMEOUT_MS);
+    if (byId) return byId;
+  }
+  // 2. Exact Spotify Track ID → primary artist ID → artist image (zero homonym risk)
+  if (opts?.spotifyTrackId) {
+    const byTrack = await getArtistImageByTrackId(
+      opts.spotifyTrackId,
+      FALLBACK_TIMEOUT_MS
+    );
+    if (byTrack) return byTrack;
+  }
+  // 3. Strict exact name match search fallback
+  return searchArtistImage(artistName, FALLBACK_TIMEOUT_MS);
+}
+
 /**
- * Fast parallel fallback (Spotify Artist Search + Deezer + TheAudioDB by-name).
+ * Fast parallel fallback (Spotify exact artist ID/match + TheAudioDB exact match).
+ * Deezer was removed due to homonym mismatches (e.g. "morgen").
  * Worst-case latency is bounded to FALLBACK_TIMEOUT_MS (~2.5s total).
  */
-async function fetchParallelFallback(artistName: string): Promise<PoolCandidate[]> {
-  const [spRes, dzRes, adRes] = await Promise.allSettled([
-    searchArtistImage(artistName, FALLBACK_TIMEOUT_MS),
-    fetchDeezerArtistImage(artistName, FALLBACK_TIMEOUT_MS),
+async function fetchParallelFallback(
+  artistName: string,
+  opts?: FetchPoolOptions
+): Promise<PoolCandidate[]> {
+  const [spRes, adRes] = await Promise.allSettled([
+    resolveSpotifyArtistExact(artistName, opts),
     fetchAudioDbByName(artistName, FALLBACK_TIMEOUT_MS),
   ]);
 
@@ -321,9 +317,6 @@ async function fetchParallelFallback(artistName: string): Promise<PoolCandidate[
       cachedUrl: spRes.value,
       lastfmHash: null,
     });
-  }
-  if (dzRes.status === "fulfilled") {
-    out.push(...dzRes.value);
   }
   if (adRes.status === "fulfilled") {
     out.push(...adRes.value);
@@ -406,7 +399,8 @@ export async function getCachedPoolFast(artistName: string): Promise<FastPoolLoo
  */
 export function fetchAndStorePool(
   artistName: string,
-  label = "ImagePool"
+  label = "ImagePool",
+  opts?: FetchPoolOptions
 ): Promise<string[]> {
   const artistKey = normalizeArtistKey(artistName);
   if (!artistKey) return Promise.resolve([]);
@@ -427,7 +421,7 @@ export function fetchAndStorePool(
 
     // 2. Fast parallel fallback if Last.fm returned 0 images
     if (candidates.length === 0) {
-      const fb = await fetchParallelFallback(primaryQuery);
+      const fb = await fetchParallelFallback(primaryQuery, opts);
       candidates.push(...fb);
       if (fb.length > 0) {
         console.log(

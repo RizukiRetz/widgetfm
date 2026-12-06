@@ -222,6 +222,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
     song: string | null;
     artist: string | null;
     spId: string | null;
+    artistId: string | null;
   } | null = null;
 
   let prevSearchKey = "";
@@ -271,6 +272,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         song: string;
         artist: string | null;
         spId: string | null;
+        artistId: string | null;
       } | null = null;
 
       if (USER_ID) {
@@ -283,6 +285,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
             song: lan.song,
             artist: lan.artist,
             spId: lan.trackId,
+            artistId: null,
           };
           if (lan.artUrl && lan.artUrl !== prevLiveUrl) {
             console.log("[LS] bannerwidgettop: Lanyard");
@@ -297,6 +300,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
               song: sp.song,
               artist: sp.artist,
               spId: sp.trackId,
+              artistId: sp.artistId,
             };
             if (sp.artUrl && sp.artUrl !== prevLiveUrl) {
               console.log(`[LS] Now Playing: Spotify → ${sp.song}`);
@@ -316,6 +320,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
             song: sp.song,
             artist: sp.artist,
             spId: sp.trackId,
+            artistId: sp.artistId,
           };
         } else {
           nowPlaying = "Last Played";
@@ -344,6 +349,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
               song: spLp.song,
               artist: spLp.artist,
               spId: spLp.trackId,
+              artistId: spLp.artistId,
             };
             console.log(
               `[LS] Last Played: Spotify recently-played → ${spLp.song} — ${spLp.artist ?? sf.artist}`
@@ -359,6 +365,11 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
       const activeOverride = live ?? cachedLp;
       const effectiveSpId =
         (live ? live.spId : cachedLp?.spId ?? sf.spotifyId) ?? null;
+      const effectiveArtistSpId =
+        (live ? live.artistId : cachedLp?.artistId) ??
+        (sf.artistSpotifyId && normalizeArtistKey(activeOverride?.artist?.split(",")[0] ?? sf.primaryArtist) === normalizeArtistKey(sf.primaryArtist)
+          ? sf.artistSpotifyId
+          : null);
 
       const displayTrack = activeOverride?.song || sf.track;
       const displayArtist = activeOverride?.artist || sf.artist;
@@ -460,7 +471,10 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           if (fast.needsFetch) {
             const targetArtist = effectivePrimaryArtist;
             const targetDisplayKey = currentDisplayKey;
-            fetchAndStorePool(targetArtist, "LS")
+            fetchAndStorePool(targetArtist, "LS", {
+              spotifyArtistId: effectiveArtistSpId,
+              spotifyTrackId: effectiveSpId,
+            })
               .then((urls) => {
                 if (urls.length === 0) return;
                 // Only update & re-PATCH if the same song is STILL playing!
