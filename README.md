@@ -173,7 +173,7 @@ Then go to the **Content** tab and add each field. Set **Value Type** to **User 
 
 | Field name | Type | Notes |
 |---|---|---|
-| `lsstat1` | Text / Stat Value | Stat slot 1 value — configurable in `config.py` |
+| `lsstat1` | Text / Stat Value | Stat slot 1 value — configurable in `src/config.ts` |
 | `lsstat2` | Text / Stat Value | Stat slot 2 value |
 | `lsstat3` | Text / Stat Value | Stat slot 3 value |
 | `lsstat4` | Text / Stat Value | Stat slot 4 value |
@@ -228,7 +228,7 @@ Then go to the **Content** tab and add each field. Set **Value Type** to **User 
 
 > ⚠️ **Set a default fallback image** for all five `{n}artistimg` fields.
 
-> ℹ️ **`tasubtitle3` (Subtitle 3 of Widget Top)** — By default, the script auto-generates `stats.fm/{STATSFM_USERNAME}` from your `.env`. To display a different link or text, set `TA_SUBTITLE3 = "your text here"` in `config.py`.
+> ℹ️ **`tasubtitle3` (Subtitle 3 of Widget Top)** — By default, the script auto-generates `stats.fm/{STATSFM_USERNAME}` from your `.env`. To display a different link or text, set `TA_SUBTITLE3 = "your text here"` in `src/config.ts`.
 > In the Discord widget editor, set this field's **Value Type** to **User Data**, **Data Field**: `tasubtitle3`.
 
 ### Step 4 — Apply the Application Identity
@@ -258,6 +258,7 @@ Copy `.env.example` to `.env` and fill in your credentials:
 | `SPOTIFY_CLIENT_ID` | ⚪ Optional | [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) — currently-playing / art fallback |
 | `SPOTIFY_CLIENT_SECRET` | ⚪ Optional | Same app as above |
 | `SPOTIFY_REFRESH_TOKEN` | ⚪ Optional | Run `npm run spotify-auth` once after setting the two above |
+| `ADMIN_TOKEN` | ⚪ Optional | Required **only** if running `npm run admin` bound to LAN (`--host 0.0.0.0`) |
 
 Additional settings (intervals, stat slot types, rotation, `TA_SUBTITLE3`, image pool size, fail-fast timeouts, initial blacklisted hashes) can be tuned in [`src/config.ts`](src/config.ts).
 
@@ -287,6 +288,24 @@ Artist image pools are stored in SQLite/Turso (`artist_images`, `artist_fetch_st
 - `image_cache.json` is kept in the repository as an initial seed archive (`npm run seed` is idempotent and automatically merges casing duplicates like `Almost Monday` / `almost monday`).
 - Successful pools are permanent (`expires_at = NULL`). Empty/failed pools retry automatically every **10 hours**.
 - Blacklisted MD5 hashes live in the `blacklisted_hashes` table (seeded from `INITIAL_BLACKLISTED_HASHES` in [`src/config.ts`](src/config.ts)) and are checked before every insert and lookup.
+
+---
+
+## Local Web Admin (`npm run admin`)
+
+Manage artist image pools directly from your browser without touching the Fly.io worker:
+
+```bash
+# Default: localhost only (http://127.0.0.1:3000) — no token needed
+npm run admin
+
+# Optional: access from phone/tablet on your local Wi-Fi (requires ADMIN_TOKEN in .env)
+npm run admin -- --host 0.0.0.0 --port 3000
+```
+
+- Connects directly to the database configured in `.env` (`file:./dev.db` or your Turso cloud DB). Any changes written to Turso are picked up automatically by the Fly.io worker within **≤ 5 minutes** (no restart or redeploy needed).
+- Features: search & filter artists (`All`, `Empty`, `Direct LFM`, `Blacklist`), view thumbnails, paste manual URLs (with optional `wsrv.nl` square crop), blacklist bad Last.fm photos by MD5 hash (so re-scraping never re-adds them), edit/convert direct Last.fm URLs to `wsrv.nl`, check dead 404 URLs, and re-fetch pools on demand.
+- **Security:** `admin/` is excluded from the Docker image and refuses to bind to any non-loopback host (`0.0.0.0` / LAN IP) unless `ADMIN_TOKEN` is set in `.env`.
 
 ---
 

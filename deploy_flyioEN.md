@@ -69,9 +69,9 @@ flyctl secrets list -a widgetfm-rizuki
    ```powershell
    flyctl machine stop <old_sin_machine_id> -a widgetfm-rizuki
    ```
-2. Deploy (`fly.toml` uses `primary_region = 'iad'`, `node:22-slim`, 256 MB RAM):
+2. Deploy (`fly.toml` uses `primary_region = 'iad'`, `node:22-slim`, 256 MB RAM; `--ha=false` ensures Fly.io creates strictly 1 machine without an extra standby machine):
    ```powershell
-   flyctl deploy -a widgetfm-rizuki
+   flyctl deploy --ha=false -a widgetfm-rizuki
    ```
 3. Verify the new machine is running in `iad` and logs look healthy:
    ```powershell

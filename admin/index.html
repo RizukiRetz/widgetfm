@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WidgetFM — Local Image Admin</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a23;
+      --panel2: #1f2330;
+      --border: #2b3040;
+      --text: #e8ecf5;
+      --muted: #8f98ad;
+      --accent: #5865f2;
+      --accent-hover: #4752c4;
+      --green: #2dc770;
+      --red: #ed4245;
+      --amber: #faa61a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    header h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(45,199,112,.35); }
+    .badge.warn { color: var(--amber); border-color: rgba(250,166,26,.35); }
+    .badge.err { color: var(--red); border-color: rgba(237,66,69,.35); }
+
+    .stats-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      min-height: calc(100vh - 58px);
+    }
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 58px);
+      position: sticky;
+      top: 58px;
+    }
+    .sidebar-controls {
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    input[type="text"], input[type="url"], textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font: inherit;
+      outline: none;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tab {
+      flex: 1;
+      background: var(--panel2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      text-align: center;
+    }
+    .tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .artist-list {
+      overflow-y: auto;
+      flex: 1;
+      padding: 6px;
+    }
+    .artist-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .artist-row:hover { background: var(--panel2); }
+    .artist-row.active {
+      background: rgba(88,101,242,.18);
+      border-color: rgba(88,101,242,.5);
+    }
+    .artist-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .artist-meta { min-width: 0; flex: 1; }
+    .artist-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .artist-sub { font-size: 11px; color: var(--muted); }
+
+    .main { padding: 20px; overflow-y: auto; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .toolbar h2 { margin: 0; font-size: 20px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--panel2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { border-color: #4a5166; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.primary:hover { background: var(--accent-hover); }
+    button.danger { background: rgba(237,66,69,.15); border-color: rgba(237,66,69,.5); color: #ff8082; }
+    button.danger:hover { background: var(--red); color: #fff; }
+    button.success { background: rgba(45,199,112,.15); border-color: rgba(45,199,112,.5); color: var(--green); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 14px;
+    }
+    .img-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .img-card.blacklisted { opacity: 0.45; border-color: rgba(237,66,69,.4); }
+    .img-card.dead { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+    .thumb-wrap {
+      aspect-ratio: 1 / 1;
+      background: #0a0c10;
+      position: relative;
+      overflow: hidden;
+    }
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .img-info {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .img-url {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 10px;
+      color: var(--muted);
+      word-break: break-all;
+      max-height: 36px;
+      overflow: hidden;
+    }
+    .img-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .img-actions button { padding: 4px 8px; font-size: 11px; flex: 1; }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: var(--panel2);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.45);
+      z-index: 100;
+      display: none;
+      max-width: 380px;
+    }
+    .toast.show { display: block; }
+    .muted { color: var(--muted); }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>WidgetFM Admin <span id="dbBadge" class="badge">Loading…</span></h1>
+    <div id="statsBar" class="stats-bar"></div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-controls">
+        <input id="searchInput" type="text" placeholder="Search artist name…" autocomplete="off" />
+        <div class="tabs">
+          <button class="tab active" data-filter="all">All</button>
+          <button class="tab" data-filter="empty">Empty</button>
+          <button class="tab" data-filter="direct">Direct LFM</button>
+          <button class="tab" data-filter="blacklist">Blacklist</button>
+        </div>
+        <button id="addNewArtistBtn" style="font-size:12px;">+ Add Artist Manually</button>
+      </div>
+      <div id="artistList" class="artist-list"></div>
+    </aside>
+
+    <main id="mainPanel" class="main">
+      <div class="card muted">
+        Select an artist from the sidebar to view thumbnails, blacklist bad images by hash, paste manual URLs, check 404s, or re-fetch from Last.fm / Spotify / AudioDB.
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const state = {
+      filter: "all",
+      query: "",
+      selectedKey: null,
+      deadStatus: new Map(),
+    };
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), 3500);
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: {
+          "Content-Type": "application/json",
+          ...(opts.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadStats() {
+      const s = await api("/api/stats");
+      document.getElementById("dbBadge").textContent = s.dbTarget;
+      document.getElementById("statsBar").innerHTML = `
+        <span class="badge ok">${s.artistsWithImages} artists</span>
+        <span class="badge">${s.activeUrls} active URLs</span>
+        <span class="badge warn">${s.emptyArtists} empty</span>
+        <span class="badge">${s.directLastFmUrls} direct LFM</span>
+        <span class="badge err">${s.blacklistedHashes} blacklisted hashes</span>
+      `;
+    }
+
+    async function loadList() {
+      const listEl = document.getElementById("artistList");
+      if (state.filter === "blacklist") {
+        await loadBlacklistView();
+        listEl.innerHTML = `<div class="muted" style="padding:12px;">Viewing global blacklisted hashes on the right panel.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = `<div class="muted" style="padding:12px;">Loading…</div>`;
+      const q = encodeURIComponent(state.query);
+      const data = await api(`/api/artists?q=${q}&filter=${state.filter}&limit=200`);
+      if (!data.items.length) {
+        listEl.innerHTML = `<div class="muted" style="padding:12px;">No artists found.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = data.items.map((a) => {
+        const active = a.artistKey === state.selectedKey ? "active" : "";
+        const sub = a.isEmpty
+          ? `Empty pool (attempts: ${a.attemptCount ?? 0})`
+          : `${a.activeCount} imgs` + (a.directLastFmCount ? ` · ${a.directLastFmCount} direct` : "");
+        const avatar = a.sampleUrl
+          ? `<img class="artist-avatar" loading="lazy" src="${esc(a.sampleUrl)}" onerror="this.style.visibility='hidden'" />`
+          : `<div class="artist-avatar"></div>`;
+        return `
+          <div class="artist-row ${active}" data-key="${esc(a.artistKey)}">
+            ${avatar}
+            <div class="artist-meta">
+              <div class="artist-name">${esc(a.artistName)}</div>
+              <div class="artist-sub">${esc(sub)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll(".artist-row").forEach((row) => {
+        row.addEventListener("click", () => selectArtist(row.dataset.key));
+      });
+    }
+
+    async function selectArtist(artistKey) {
+      state.selectedKey = artistKey;
+      state.deadStatus.clear();
+      document.querySelectorAll(".artist-row").forEach((r) => {
+        r.classList.toggle("active", r.dataset.key === artistKey);
+      });
+
+      const main = document.getElementById("mainPanel");
+      main.innerHTML = `<div class="card muted">Loading ${esc(artistKey)}…</div>`;
+      const data = await api(`/api/artist?key=${encodeURIComponent(artistKey)}`);
+      renderArtist(data);
+    }
+
+    function renderArtist(data) {
+      const main = document.getElementById("mainPanel");
+      const activeImgs = data.images.filter((i) => !i.isBlacklisted);
+      const fsInfo = data.fetchState
+        ? `<div class="badge warn" style="margin-top:6px;">Empty state · attempts: ${data.fetchState.attemptCount} · last error: ${esc(data.fetchState.lastError || "none")}</div>`
+        : "";
+
+      const cardsHtml = data.images.length
+        ? `<div class="grid">${data.images.map((img) => {
+            const isDirectLfm = !img.cachedUrl.startsWith("https://wsrv.nl/") && (img.cachedUrl.includes("lastfm") || img.cachedUrl.includes("fastly.net"));
+            const dead = state.deadStatus.get(img.id);
+            const deadBadge = dead
+              ? (dead.ok
+                  ? `<span class="badge ok">HTTP ${dead.status}</span>`
+                  : `<span class="badge err">DEAD (${dead.status || dead.error})</span>`)
+              : "";
+            const cls = [
+              "img-card",
+              img.isBlacklisted ? "blacklisted" : "",
+              dead && !dead.ok ? "dead" : "",
+            ].join(" ");
+            return `
+              <div class="${cls}" data-id="${img.id}">
+                <div class="thumb-wrap">
+                  <a href="${esc(img.cachedUrl)}" target="_blank" rel="noreferrer">
+                    <img loading="lazy" src="${esc(img.cachedUrl)}" />
+                  </a>
+                </div>
+                <div class="img-info">
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <span class="badge">${esc(img.source)}</span>
+                    ${isDirectLfm ? `<span class="badge warn">direct LFM</span>` : ""}
+                    ${img.isBlacklisted ? `<span class="badge err">blacklisted</span>` : ""}
+                    ${deadBadge}
+                  </div>
+                  ${img.lastfmHash ? `<div class="muted" style="font-size:11px;">hash: ${esc(img.lastfmHash.slice(0, 12))}…</div>` : ""}
+                  <div class="img-url" title="${esc(img.cachedUrl)}">${esc(img.cachedUrl)}</div>
+                  <div class="img-actions">
+                    ${img.isBlacklisted
+                      ? `<button class="success" onclick="unblacklistImg(${img.id})">Restore</button>`
+                      : `<button class="danger" onclick="blacklistImg(${img.id}, ${img.lastfmHash ? "false" : "true"})">${img.lastfmHash ? "Blacklist Hash" : "Delete"}</button>`
+                    }
+                    ${isDirectLfm && !img.isBlacklisted
+                      ? `<button onclick="migrateToWsrv(${img.id}, '${esc(img.cachedUrl)}')">→ wsrv</button>`
+                      : ""
+                    }
+                    <button onclick="editImgUrl(${img.id}, '${esc(img.cachedUrl)}')">Edit URL</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}</div>`
+        : `<div class="card muted">No images stored yet for this artist. Paste a URL above or click "Re-fetch Pool".</div>`;
+
+      main.innerHTML = `
+        <div class="toolbar">
+          <div>
+            <h2>${esc(data.artistName)}</h2>
+            <div class="muted" style="font-size:12px;">artist_key: <code>${esc(data.artistKey)}</code> · ${activeImgs.length} active / ${data.images.length} total</div>
+            ${fsInfo}
+          </div>
+          <div class="btn-row">
+            <button id="checkDeadBtn">Check Dead URLs (404)</button>
+            <button id="refreshPoolBtn" class="primary">Re-fetch Pool</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-weight:600;margin-bottom:8px;">Add Manual Image URL(s)</div>
+          <textarea id="manualUrls" rows="2" placeholder="Paste one or more https:// image URLs (one per line)…"></textarea>
+          <div class="check-row">
+            <label><input id="wrapWsrvChk" type="checkbox" /> Crop 300×300 via wsrv.nl</label>
+            <button id="addUrlBtn" class="primary" style="margin-left:auto;">Add URL(s)</button>
+          </div>
+        </div>
+
+        ${cardsHtml}
+      `;
+
+      document.getElementById("addUrlBtn").onclick = async () => {
+        const text = document.getElementById("manualUrls").value.trim();
+        const wrapWsrv = document.getElementById("wrapWsrvChk").checked;
+        if (!text) return toast("Paste at least one URL first.");
+        try {
+          const r = await api("/api/images/add", {
+            method: "POST",
+            body: JSON.stringify({ artistKey: data.artistKey, artistName: data.artistName, url: text, wrapWsrv }),
+          });
+          toast(`Added ${r.added} URL(s) to ${data.artistName}`);
+          await Promise.all([loadStats(), selectArtist(data.artistKey), loadList()]);
+        } catch (e) { toast(`Error: ${e.message}`); }
+      };
+
+      document.getElementById("refreshPoolBtn").onclick = async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "Fetching…";
+        try {
+          const r = await api("/api/artist/refresh", {
+            method: "POST",
+            body: JSON.stringify({ artistName: data.artistName }),
+          });
+          toast(`Refresh done: ${r.foundCount} URL(s) found`);
+          await Promise.all([loadStats(), selectArtist(data.artistKey), loadList()]);
+        } catch (e) { toast(`Error: ${e.message}`); }
+        finally { btn.disabled = false; btn.textContent = "Re-fetch Pool"; }
+      };
+
+      document.getElementById("checkDeadBtn").onclick = async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "Checking URLs…";
+        try {
+          const r = await api("/api/artist/check-dead", {
+            method: "POST",
+            body: JSON.stringify({ artistKey: data.artistKey }),
+          });
+          state.deadStatus.clear();
+          for (const item of r.results) state.deadStatus.set(item.id, item);
+          toast(`Checked ${r.total} URLs — ${r.deadCount} dead`);
+          renderArtist(data);
+        } catch (e) { toast(`Error: ${e.message}`); }
+        finally { btn.disabled = false; btn.textContent = "Check Dead URLs (404)"; }
+      };
+    }
+
+    window.blacklistImg = async (id, deleteNonHash) => {
+      try {
+        await api("/api/images/blacklist", {
+          method: "POST",
+          body: JSON.stringify({ id, deleteNonHash }),
+        });
+        toast(deleteNonHash ? "Image deleted" : "Hash added to blacklist");
+        await Promise.all([loadStats(), selectArtist(state.selectedKey), loadList()]);
+      } catch (e) { toast(`Error: ${e.message}`); }
+    };
+
+    window.unblacklistImg = async (id) => {
+      try {
+        await api("/api/images/unblacklist", { method: "POST", body: JSON.stringify({ id }) });
+        toast("Image restored & removed from blacklist");
+        await Promise.all([loadStats(), selectArtist(state.selectedKey), loadList()]);
+      } catch (e) { toast(`Error: ${e.message}`); }
+    };
+
+    window.migrateToWsrv = async (id, url) => {
+      try {
+        await api("/api/images/update-url", {
+          method: "POST",
+          body: JSON.stringify({ id, url, wrapWsrv: true }),
+        });
+        toast("Converted direct URL → wsrv.nl 300×300");
+        await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
+      } catch (e) { toast(`Error: ${e.message}`); }
+    };
+
+    window.editImgUrl = async (id, currentUrl) => {
+      const next = prompt("Enter replacement image URL:", currentUrl);
+      if (!next || next.trim() === currentUrl) return;
+      try {
+        await api("/api/images/update-url", {
+          method: "POST",
+          body: JSON.stringify({ id, url: next.trim(), wrapWsrv: false }),
+        });
+        toast("Image URL updated");
+        await selectArtist(state.selectedKey);
+      } catch (e) { toast(`Error: ${e.message}`); }
+    };
+
+    async function loadBlacklistView() {
+      const main = document.getElementById("mainPanel");
+      const data = await api("/api/blacklist");
+      main.innerHTML = `
+        <div class="toolbar"><h2>Blacklisted Last.fm Hashes (${data.items.length})</h2></div>
+        <div class="card">
+          ${data.items.length
+            ? data.items.map((b) => `
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);gap:10px;">
+                  <div>
+                    <code>${esc(b.hash)}</code>
+                    <div class="muted" style="font-size:12px;">${esc(b.reason || "—")}</div>
+                  </div>
+                  <button class="danger" onclick="removeHash('${esc(b.hash)}')">Remove</button>
+                </div>
+              `).join("")
+            : `<div class="muted">No blacklisted hashes.</div>`}
+        </div>
+      `;
+    }
+
+    window.removeHash = async (hash) => {
+      try {
+        await api("/api/blacklist/remove", { method: "POST", body: JSON.stringify({ hash }) });
+        toast(`Removed hash ${hash}`);
+        await Promise.all([loadStats(), loadBlacklistView()]);
+      } catch (e) { toast(`Error: ${e.message}`); }
+    };
+
+    document.querySelectorAll(".tab").forEach((t) => {
+      t.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+        t.classList.add("active");
+        state.filter = t.dataset.filter;
+        loadList();
+      });
+    });
+
+    let searchTimer;
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      state.query = e.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadList, 180);
+    });
+
+    document.getElementById("addNewArtistBtn").addEventListener("click", () => {
+      const name = prompt("Enter new artist name:");
+      if (!name || !name.trim()) return;
+      selectArtist(name.trim().toLowerCase());
+    });
+
+    loadStats().then(loadList).catch((e) => toast(`Init error: ${e.message}`));
+  </script>
+</body>
+</html>

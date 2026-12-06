@@ -69,9 +69,9 @@ flyctl secrets list -a widgetfm-rizuki
    ```powershell
    flyctl machine stop <id_machine_sin> -a widgetfm-rizuki
    ```
-2. Deploy (`fly.toml` sudah diarahkan ke `primary_region = 'iad'`, `node:22-slim`, 256 MB RAM):
+2. Deploy (`fly.toml` sudah diarahkan ke `primary_region = 'iad'`, `node:22-slim`, 256 MB RAM; `--ha=false` agar Fly.io murni membuat 1 machine saja tanpa standby machine tambahan):
    ```powershell
-   flyctl deploy -a widgetfm-rizuki
+   flyctl deploy --ha=false -a widgetfm-rizuki
    ```
 3. Pastikan tepat 1 machine aktif di `iad` dan log normal:
    ```powershell

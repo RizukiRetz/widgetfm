@@ -13,7 +13,8 @@
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "seed": "tsx scripts/seed-images.ts",
-    "spotify-auth": "tsx scripts/spotify-auth.ts"
+    "spotify-auth": "tsx scripts/spotify-auth.ts",
+    "admin": "tsx admin/server.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
