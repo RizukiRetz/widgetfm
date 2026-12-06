@@ -23,3 +23,12 @@ artistimg.json
 
 # Local Kilo configuration and generated state
 .kilo/
+
+# Node / TypeScript
+node_modules/
+dist/
+
+# Local SQLite database (libSQL dev mode)
+dev.db
+dev.db-wal
+dev.db-shm
