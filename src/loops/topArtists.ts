@@ -20,7 +20,7 @@ import { sleep } from "../http.js";
 import {
   fetchAndStorePool,
   getCachedPoolFast,
-  warmUrl,
+  pickWorkingUrl,
 } from "../imagePool.js";
 import {
   getTopItems,
@@ -61,6 +61,26 @@ export async function runTopArtistsLoop(signal: AbortSignal): Promise<void> {
       const sharedMini = sharedLsState.bannerMiniUrl;
       const dynamic: DiscordDynamicField[] = [];
 
+      const resolvedImgs = await Promise.all(
+        items.map(async (item) => {
+          const artist = item.artist;
+          const fast = await getCachedPoolFast(artist.name);
+          if (fast.needsFetch) {
+            fetchAndStorePool(artist.name, "TA", {
+              spotifyArtistId: artist.externalIds?.spotify?.[0] ?? null,
+            }).catch(() => {});
+          }
+          return (
+            (await pickWorkingUrl(
+              fast.urls,
+              sharedMini,
+              artist.image || null,
+              "TA"
+            )) || ""
+          );
+        })
+      );
+
       for (let idx = 0; idx < items.length; idx++) {
         const item = items[idx]!;
         const rank = idx + 1;
@@ -74,23 +94,7 @@ export async function runTopArtistsLoop(signal: AbortSignal): Promise<void> {
           .map((g) => toTitleCase(g))
           .join(", ");
 
-        // Non-blocking DB/Map lookup — if missing, trigger background fetch & use stats.fm image now
-        const fast = await getCachedPoolFast(artistName);
-        if (fast.needsFetch) {
-          fetchAndStorePool(artistName, "TA", {
-            spotifyArtistId: artist.externalIds?.spotify?.[0] ?? null,
-          }).catch(() => {});
-        }
-
-        const pool = fast.urls;
-        const alt = sharedMini ? pool.filter((u) => u !== sharedMini) : pool;
-        const chosen =
-          alt.length > 0
-            ? alt[Math.floor(Math.random() * alt.length)]
-            : pool[0] ?? null;
-
-        const imgUrl = chosen || artist.image || "";
-        if (imgUrl) warmUrl(imgUrl);
+        const imgUrl = resolvedImgs[idx] ?? "";
 
         const title =
           rank === 1

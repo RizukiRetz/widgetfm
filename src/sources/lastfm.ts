@@ -171,37 +171,21 @@ export interface LastFmTrackPlayCount {
   count: number;
   albumTitle: string | null;
   keyIndex: number;
+  matchedArtist?: string;
 }
 
-/**
- * Fetch per-user real-time track play count via Last.fm `track.getInfo`.
- *
- * Returns `{ count, albumTitle }` on success, or `null` when Last.fm is unconfigured,
- * all API keys fail/expire, or the track cannot be resolved (signaling caller to fall back
- * to stats.fm).
- */
-export async function getLastFmTrackPlayCount(params: {
+async function querySingleArtistPlayCount(params: {
+  username: string;
   artist: string;
-  displayArtist?: string;
   track: string;
-  username?: string;
-  keysOverride?: readonly string[];
-}): Promise<LastFmTrackPlayCount | null> {
-  const username = (params.username ?? LASTFM_USERNAME).trim();
-  const keys = params.keysOverride ?? LASTFM_API_KEYS;
-  const artist = params.artist.trim();
-  const displayArtist = (params.displayArtist ?? "").trim();
-  const track = params.track.trim();
+  keys: readonly string[];
+}): Promise<
+  | { status: "ok"; result: LastFmTrackPlayCount }
+  | { status: "not_found" }
+  | { status: "all_keys_failed" }
+> {
+  const { username, artist, track, keys } = params;
 
-  if (!username || keys.length === 0 || !artist || !track) {
-    return null;
-  }
-
-  // Build ordered lookup strategies (preserving original upstats.py edge-case handling):
-  // 1. Exact (artist, track) — matches Spotify/Last.fm scrobble tags directly
-  // 2. If track contains '+': pre-encoded %252B for Last.fm's double-URL-decode quirk
-  // 3. If displayArtist differs from primary artist (e.g. artist name contains comma): try displayArtist
-  // 4. Exact (artist, track) with autocorrect=1 as final Last.fm attempt
   const attempts: Array<{ label: string; buildUrl: (apiKey: string) => string }> = [
     {
       label: "exact",
@@ -227,22 +211,6 @@ export async function getLastFmTrackPlayCount(params: {
         const encTrack = encodeURIComponent(track).replace(/%2B/gi, "%252B");
         const encKey = encodeURIComponent(apiKey);
         return `${LASTFM_API_BASE}?method=track.getInfo&user=${encUser}&artist=${encArtist}&track=${encTrack}&format=json&api_key=${encKey}`;
-      },
-    });
-  }
-
-  if (displayArtist && displayArtist.toLowerCase() !== artist.toLowerCase()) {
-    attempts.push({
-      label: "display-artist",
-      buildUrl: (apiKey) => {
-        const u = new URL(LASTFM_API_BASE);
-        u.searchParams.set("method", "track.getInfo");
-        u.searchParams.set("user", username);
-        u.searchParams.set("artist", displayArtist);
-        u.searchParams.set("track", track);
-        u.searchParams.set("format", "json");
-        u.searchParams.set("api_key", apiKey);
-        return u.toString();
       },
     });
   }
@@ -275,32 +243,117 @@ export async function getLastFmTrackPlayCount(params: {
               : "";
           if (DEBUG) {
             console.log(
-              `[Last.fm] track.getInfo (${attempt.label}, key #${res.keyIndex + 1}): ${rawCount} plays | album='${rawAlbum}'`
+              `[Last.fm] track.getInfo (${artist} / ${attempt.label}, key #${res.keyIndex + 1}): ${rawCount} plays | album='${rawAlbum}'`
             );
           }
           return {
-            count: Math.trunc(rawCount),
-            albumTitle: rawAlbum || null,
-            keyIndex: res.keyIndex,
+            status: "ok",
+            result: {
+              count: Math.trunc(rawCount),
+              albumTitle: rawAlbum || null,
+              keyIndex: res.keyIndex,
+              matchedArtist: artist,
+            },
           };
         }
       }
-      // Track object missing userplaycount (e.g. unknown username) → fall back to stats.fm
-      return null;
+      return { status: "not_found" };
     }
 
     if (res.kind === "all_keys_failed") {
-      // Every configured key is dead/blocked — stop retrying strategies and let caller fall back to stats.fm
-      return null;
+      return { status: "all_keys_failed" };
     }
 
-    // kind === "not_found" (error 6) — try next strategy
     if (DEBUG) {
       console.log(
-        `[Last.fm] track.getInfo (${attempt.label}) miss: ${res.message ?? "not found"}`
+        `[Last.fm] track.getInfo (${artist} / ${attempt.label}) miss: ${res.message ?? "not found"}`
       );
     }
   }
 
-  return null;
+  return { status: "not_found" };
+}
+
+/**
+ * Fetch per-user real-time track play count via Last.fm `track.getInfo`.
+ *
+ * Supports multi-artist collab tracks: queries primary artist first; if `userplaycount === 0`
+ * (or not found) and additional collab artists exist (e.g. when stats.fm reverses artist order
+ * like "Chris James, dee holt" vs Spotify's "dee holt, Chris James"), checks the remaining
+ * candidate artists and returns the highest play count.
+ *
+ * Returns `{ count, albumTitle }` on success, or `null` when Last.fm is unconfigured,
+ * all API keys fail/expire, or the track cannot be resolved (signaling caller to fall back
+ * to stats.fm).
+ */
+export async function getLastFmTrackPlayCount(params: {
+  artist: string;
+  displayArtist?: string;
+  candidateArtists?: string[];
+  track: string;
+  username?: string;
+  keysOverride?: readonly string[];
+}): Promise<LastFmTrackPlayCount | null> {
+  const username = (params.username ?? LASTFM_USERNAME).trim();
+  const keys = params.keysOverride ?? LASTFM_API_KEYS;
+  const primary = params.artist.trim();
+  const displayArtist = (params.displayArtist ?? "").trim();
+  const track = params.track.trim();
+
+  if (!username || keys.length === 0 || !primary || !track) {
+    return null;
+  }
+
+  // Deduplicated ordered candidate artists (primary first, then any collab artists, then full display string)
+  const artistsToTry: string[] = [];
+  const seenLower = new Set<string>();
+  const addArtist = (name: string | undefined) => {
+    const clean = (name ?? "").trim();
+    if (!clean || clean.toLowerCase() === "unknown") return;
+    const low = clean.toLowerCase();
+    if (seenLower.has(low)) return;
+    seenLower.add(low);
+    artistsToTry.push(clean);
+  };
+
+  addArtist(primary);
+  for (const a of params.candidateArtists ?? []) {
+    addArtist(a);
+  }
+  if (displayArtist) {
+    for (const part of displayArtist.split(/,\s*/)) {
+      addArtist(part);
+    }
+    addArtist(displayArtist);
+  }
+
+  let bestResult: LastFmTrackPlayCount | null = null;
+
+  for (const candidate of artistsToTry.slice(0, 4)) {
+    const q = await querySingleArtistPlayCount({
+      username,
+      artist: candidate,
+      track,
+      keys,
+    });
+
+    if (q.status === "all_keys_failed") {
+      return bestResult;
+    }
+
+    if (q.status === "ok") {
+      // Fast path: found actual scrobbles (>0) on first/preferred artist → done immediately!
+      if (q.result.count > 0) {
+        if (!bestResult || q.result.count > bestResult.count) {
+          return q.result;
+        }
+      }
+      // Keep 0-play result as fallback while checking collab artist(s) in case artist order was reversed
+      if (!bestResult) {
+        bestResult = q.result;
+      }
+    }
+  }
+
+  return bestResult;
 }

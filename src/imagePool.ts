@@ -519,6 +519,108 @@ export async function getPoolOrFetch(
   return fetchAndStorePool(artistName, label);
 }
 
+// ── URL health cache (prevents sending broken 404/503 wsrv.nl URLs to Discord) ─
+const _urlHealth = new Map<string, { ok: boolean; ts: number }>();
+const URL_OK_TTL_MS = 60 * 60_000;  // 60 minutes
+const URL_BAD_TTL_MS = 15 * 60_000; // 15 minutes
+const URL_CHECK_TIMEOUT_MS = 2_500;
+
+/**
+ * If `url` is a wsrv.nl proxy URL, unwrap its inner source URL with https:// prefix.
+ * Returns null if `url` is not a wsrv.nl URL or cannot be unwrapped.
+ */
+export function unwrapWsrvDirectUrl(url: string): string | null {
+  if (!/^https?:\/\/(?:wsrv\.nl|images\.weserv\.nl)\//i.test(url)) return null;
+  try {
+    const parsed = new URL(url);
+    const inner = (parsed.searchParams.get("url") ?? "").trim();
+    if (!inner) return null;
+    if (/^https?:\/\//i.test(inner)) return inner;
+    return `https://${inner.replace(/^\/+/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fast HEAD/GET check confirming a URL returns HTTP 2xx AND an `image/*` content-type.
+ * Catches wsrv.nl 404 JSON errors (e.g. upstream Fastly 503) before sending to Discord.
+ */
+export async function isImageUrlHealthy(url: string): Promise<boolean> {
+  if (!url) return false;
+  const now = Date.now();
+  const cached = _urlHealth.get(url);
+  if (cached) {
+    const ttl = cached.ok ? URL_OK_TTL_MS : URL_BAD_TTL_MS;
+    if (now - cached.ts < ttl) return cached.ok;
+  }
+
+  let ok = false;
+  try {
+    let res = await fetchWithTimeout(url, { method: "HEAD" }, URL_CHECK_TIMEOUT_MS);
+    if (res.status === 405 || res.status === 403) {
+      res = await fetchWithTimeout(url, { method: "GET" }, URL_CHECK_TIMEOUT_MS);
+      res.body?.cancel().catch(() => {});
+    }
+    const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+    ok = res.status >= 200 && res.status < 300 && ct.startsWith("image/");
+  } catch {
+    ok = false;
+  }
+
+  _urlHealth.set(url, { ok, ts: now });
+  return ok;
+}
+
+/**
+ * Pick a random image from `pool` (preferring URLs !== `excludeUrl`) and verify it
+ * actually loads as `200 image/*`. If a `wsrv.nl` URL fails (e.g. Fastly 503 → wsrv 404),
+ * automatically tests its unwrapped direct URL and next pool candidates before falling back
+ * to `fallbackUrl` (e.g. Lanyard/Spotify cover art).
+ */
+export async function pickWorkingUrl(
+  pool: string[],
+  excludeUrl: string | null,
+  fallbackUrl: string | null,
+  label = "ImagePool"
+): Promise<string | null> {
+  if (pool.length === 0) return fallbackUrl;
+
+  const alt = excludeUrl ? pool.filter((u) => u !== excludeUrl) : [...pool];
+  // Fisher-Yates shuffle on candidate list
+  for (let i = alt.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [alt[i], alt[j]] = [alt[j]!, alt[i]!];
+  }
+  if (excludeUrl && pool.includes(excludeUrl)) {
+    alt.push(excludeUrl);
+  }
+
+  const maxTries = Math.min(4, alt.length);
+  for (let i = 0; i < maxTries; i++) {
+    const candidate = alt[i]!;
+    if (await isImageUrlHealthy(candidate)) {
+      return candidate;
+    }
+
+    // If wsrv.nl returned 404/503, try its direct upstream image URL (e.g. lastfm.freetls.fastly.net)
+    const direct = unwrapWsrvDirectUrl(candidate);
+    if (direct && (await isImageUrlHealthy(direct))) {
+      if (DEBUG) {
+        console.log(`[${label}] wsrv.nl failed → unwrapped direct URL OK: ${direct}`);
+      }
+      return direct;
+    }
+
+    console.warn(`[${label}] Skipping unhealthy image URL: ${candidate}`);
+  }
+
+  if (fallbackUrl) {
+    console.warn(`[${label}] All checked pool URLs failed → using fallback cover art`);
+  }
+  return fallbackUrl;
+}
+
 /**
  * Fire-and-forget cache warm-up for wsrv.nl / CDN URLs. Never awaited by callers.
  */

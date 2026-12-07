@@ -275,6 +275,69 @@ export async function getRecentlyPlayed(): Promise<SpotifyTrackData | null> {
   }
 }
 
+/**
+ * Fetch exact track metadata (song, exact Spotify artist order, album, 640×640 cover art,
+ * primary artist ID) directly by Spotify Track ID via Client Credentials.
+ * Prevents wrong single/album cover art and reversed collab artist order when falling back
+ * to stats.fm during Last Played.
+ */
+export async function getTrackById(
+  spotifyTrackId: string,
+  timeoutMs = 4_000
+): Promise<SpotifyTrackData | null> {
+  if (!isSpotifySearchAvailable || isInCooldown() || !spotifyTrackId) return null;
+
+  let token = await getCcToken();
+  if (!token) return null;
+
+  const call = (tok: string) =>
+    fetchWithTimeout(
+      `https://api.spotify.com/v1/tracks/${encodeURIComponent(spotifyTrackId)}`,
+      { headers: { Authorization: `Bearer ${tok}` } },
+      timeoutMs
+    );
+
+  try {
+    let res = await call(token);
+    if (res.status === 401) {
+      _ccCache.accessToken = null;
+      _ccCache.expiresAtMs = 0;
+      token = await getCcToken();
+      if (!token) return null;
+      res = await call(token);
+    }
+    handleRateLimit(res, "tracks/by-id");
+    if (!res.ok) return null;
+
+    const track = (await res.json()) as any;
+    if (!track?.name) return null;
+
+    const artists = Array.isArray(track.artists)
+      ? track.artists
+          .map((a: any) => String(a?.name ?? "").trim())
+          .filter(Boolean)
+          .join(", ")
+      : "";
+
+    const artistId =
+      Array.isArray(track.artists) && typeof track.artists[0]?.id === "string"
+        ? track.artists[0].id.trim() || null
+        : null;
+
+    return {
+      song: String(track.name ?? "").trim() || null,
+      artist: artists || null,
+      album: String(track.album?.name ?? "").trim() || null,
+      artUrl: bestImage(track.album?.images),
+      trackId: String(track.id ?? spotifyTrackId).trim() || null,
+      artistId,
+    };
+  } catch (err) {
+    console.warn(`[Spotify] tracks/by-id error: ${(err as Error)?.message ?? err}`);
+    return null;
+  }
+}
+
 export async function searchTrackAlbumArt(
   track: string,
   artist: string

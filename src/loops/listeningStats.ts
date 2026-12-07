@@ -22,6 +22,7 @@ import { sleep } from "../http.js";
 import {
   fetchAndStorePool,
   getCachedPoolFast,
+  pickWorkingUrl,
   warmUrl,
 } from "../imagePool.js";
 import { formatNpCount, stripExplicit } from "../npcount.js";
@@ -33,6 +34,7 @@ import {
 import {
   getCurrentlyPlaying,
   getRecentlyPlayed,
+  getTrackById,
   isSpotifySearchAvailable,
   isSpotifyUserAvailable,
   searchTrackAlbumArt,
@@ -139,13 +141,6 @@ async function fetchSlowStats(): Promise<ResolvedSlowStats> {
   return { values, labels, lsmini };
 }
 
-function pickRandomUrl(pool: string[], excludeUrl: string | null): string | null {
-  if (pool.length === 0) return null;
-  const alt = excludeUrl ? pool.filter((u) => u !== excludeUrl) : pool;
-  const source = alt.length > 0 ? alt : pool;
-  return source[Math.floor(Math.random() * source.length)] ?? null;
-}
-
 function buildListeningStatsDynamic(params: {
   nowPlaying: "Now Playing" | "Last Played";
   bannerWidgetTop: string | null;
@@ -222,6 +217,14 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
   let prevArtKey = "";
   let prevLiveUrl: string | null = null;
   let spotifyLpFetched = false;
+  let lastLiveTrack: {
+    url: string | null;
+    album: string | null;
+    song: string;
+    artist: string | null;
+    spId: string | null;
+    artistId: string | null;
+  } | null = null;
   let cachedLp: {
     url: string | null;
     album: string | null;
@@ -339,34 +342,78 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
       }
 
       prevLiveUrl = live?.url ?? null;
+      if (live?.song) {
+        lastLiveTrack = {
+          url: live.url,
+          album: live.album,
+          song: live.song,
+          artist: live.artist,
+          spId: live.spId,
+          artistId: live.artistId,
+        };
+      }
 
-      // 4. Last Played direct Spotify override (accepted by Spotify ID OR title match)
-      if (
-        nowPlaying === "Last Played" &&
-        !live &&
-        isSpotifyUserAvailable &&
-        !spotifyLpFetched
-      ) {
-        const spLp = await getRecentlyPlayed();
+      // 4. Last Played metadata override (prevents artwork changes & reversed stats.fm collab artists):
+      //    4a. Retain exact Lanyard/Spotify snapshot from the song that just finished/paused
+      //    4b. Spotify /me/player/recently-played (exact release + artist order)
+      //    4c. Spotify GET /v1/tracks/{sf.spotifyId} (exact release on cold start / paused track)
+      if (nowPlaying === "Last Played" && !live && !cachedLp && lastLiveTrack) {
+        const matchesLastId = Boolean(
+          lastLiveTrack.spId && sf.spotifyIds.includes(lastLiveTrack.spId)
+        );
+        const matchesLastTitle =
+          normTitle(lastLiveTrack.song) === normTitle(sf.track);
+        if (matchesLastId || matchesLastTitle) {
+          cachedLp = { ...lastLiveTrack };
+          spotifyLpFetched = true;
+          console.log(
+            `[LS] Last Played: retained live metadata → ${cachedLp.song} — ${cachedLp.artist ?? sf.artist}`
+          );
+        }
+      }
+
+      if (nowPlaying === "Last Played" && !live && !spotifyLpFetched) {
         spotifyLpFetched = true;
-        if (spLp?.song) {
-          const matchesId = Boolean(spLp.trackId && sf.spotifyIds.includes(spLp.trackId));
-          const matchesTitle = normTitle(spLp.song) === normTitle(sf.track);
-          if (matchesId || matchesTitle) {
+        if (isSpotifyUserAvailable) {
+          const spLp = await getRecentlyPlayed();
+          if (spLp?.song) {
+            const matchesId = Boolean(
+              spLp.trackId && sf.spotifyIds.includes(spLp.trackId)
+            );
+            const matchesTitle = normTitle(spLp.song) === normTitle(sf.track);
+            if (matchesId || matchesTitle) {
+              cachedLp = {
+                url: spLp.artUrl,
+                album: spLp.album,
+                song: spLp.song,
+                artist: spLp.artist,
+                spId: spLp.trackId,
+                artistId: spLp.artistId,
+              };
+              console.log(
+                `[LS] Last Played: Spotify recently-played → ${spLp.song} — ${spLp.artist ?? sf.artist}`
+              );
+            } else if (DEBUG) {
+              console.log(
+                `[LS] Spotify recently-played mismatch ('${spLp.song}' != '${sf.track}'), skipped`
+              );
+            }
+          }
+        }
+
+        if (!cachedLp && sf.spotifyId && isSpotifySearchAvailable) {
+          const spById = await getTrackById(sf.spotifyId);
+          if (spById?.song) {
             cachedLp = {
-              url: spLp.artUrl,
-              album: spLp.album,
-              song: spLp.song,
-              artist: spLp.artist,
-              spId: spLp.trackId,
-              artistId: spLp.artistId,
+              url: spById.artUrl,
+              album: spById.album,
+              song: spById.song,
+              artist: spById.artist,
+              spId: spById.trackId,
+              artistId: spById.artistId,
             };
             console.log(
-              `[LS] Last Played: Spotify recently-played → ${spLp.song} — ${spLp.artist ?? sf.artist}`
-            );
-          } else if (DEBUG) {
-            console.log(
-              `[LS] Spotify recently-played mismatch ('${spLp.song}' != '${sf.track}'), skipped`
+              `[LS] Last Played: Spotify track-by-id → ${spById.song} — ${spById.artist ?? sf.artist}`
             );
           }
         }
@@ -460,13 +507,24 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         let countSource: "last.fm" | "stats.fm" = "stats.fm";
 
         if (isLastFmPlayCountAvailable) {
-          const lfmArtist =
-            sameAsSf && sf.primaryArtist && sf.primaryArtist !== "Unknown"
-              ? sf.primaryArtist
-              : effectivePrimaryArtist;
+          // Prefer Spotify/Lanyard primary artist (never let stats.fm reversed collab order overwrite it).
+          // Only use sf.primaryArtist when displayArtist starts with it (preserves comma names like "Tyler, The Creator").
+          const preserveSfCommaArtist =
+            sameAsSf &&
+            Boolean(sf.primaryArtist) &&
+            sf.primaryArtist !== "Unknown" &&
+            displayArtist.toLowerCase().startsWith(sf.primaryArtist.toLowerCase());
+          const lfmArtist = preserveSfCommaArtist
+            ? sf.primaryArtist
+            : effectivePrimaryArtist;
+          const candidateArtists = [
+            ...displayArtist.split(/,\s*/),
+            ...(sameAsSf ? sf.artist.split(/,\s*/) : []),
+          ];
           const lfmRes = await getLastFmTrackPlayCount({
             artist: lfmArtist,
             displayArtist,
+            candidateArtists,
             track: displayTrack,
           });
           if (lfmRes !== null) {
@@ -517,7 +575,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           prevArtistKey = currentArtistKey;
 
           if (cachedPool.length > 0) {
-            bannerMiniUrl = pickRandomUrl(cachedPool, null);
+            bannerMiniUrl = await pickWorkingUrl(cachedPool, null, miniFallback, "LS");
           } else {
             bannerMiniUrl = miniFallback;
             if (directCoverArt) {
@@ -529,7 +587,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
 
           console.log(`[LS] New artist: ${effectivePrimaryArtist}`);
           console.log(`[LS] bannermini: ${bannerMiniUrl}`);
-          warmUrl(bannerMiniUrl);
+          if (bannerMiniUrl === miniFallback) warmUrl(bannerMiniUrl);
 
           // E6: NEVER block PATCH on image scraping — run in background!
           if (fast.needsFetch) {
@@ -539,7 +597,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
               spotifyArtistId: effectiveArtistSpId,
               spotifyTrackId: effectiveSpId,
             })
-              .then((urls) => {
+              .then(async (urls) => {
                 if (urls.length === 0) return;
                 // Only update & re-PATCH if the same song is STILL playing!
                 if (activeDisplayKey !== targetDisplayKey || !lastSnapshot) {
@@ -551,11 +609,10 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
                   return;
                 }
                 cachedPool = urls;
-                const freshImg = pickRandomUrl(urls, bannerMiniUrl);
-                if (!freshImg) return;
+                const freshImg = await pickWorkingUrl(urls, bannerMiniUrl, null, "LS");
+                if (!freshImg || activeDisplayKey !== targetDisplayKey || !lastSnapshot) return;
                 bannerMiniUrl = freshImg;
                 sharedLsState.bannerMiniUrl = freshImg;
-                warmUrl(freshImg);
                 console.log(`[LS] bannermini (background ready): ${freshImg}`);
 
                 const seqBg = patcher.nextSeq();
@@ -573,7 +630,12 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           cachedPool = fast.urls;
 
           if (cachedPool.length > 0) {
-            bannerMiniUrl = pickRandomUrl(cachedPool, bannerMiniUrl);
+            bannerMiniUrl = await pickWorkingUrl(
+              cachedPool,
+              bannerMiniUrl,
+              miniFallback,
+              "LS"
+            );
           } else {
             bannerMiniUrl = miniFallback;
             if (directCoverArt) {
@@ -583,7 +645,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
             }
           }
           console.log(`[LS] bannermini: ${bannerMiniUrl}`);
-          warmUrl(bannerMiniUrl);
+          if (bannerMiniUrl === miniFallback) warmUrl(bannerMiniUrl);
         } else if (cachedPool.length === 0 && miniFallback !== bannerMiniUrl) {
           bannerMiniUrl = miniFallback;
           console.log(`[LS] bannermini: cover art synced → ${bannerMiniUrl}`);
