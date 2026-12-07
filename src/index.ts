@@ -21,6 +21,10 @@ import { getDb, initDb } from "./db.js";
 import { runListeningStatsLoop } from "./loops/listeningStats.js";
 import { runTopArtistsLoop } from "./loops/topArtists.js";
 import {
+  getLastFmKeySummary,
+  isLastFmPlayCountAvailable,
+} from "./sources/lastfm.js";
+import {
   isSpotifySearchAvailable,
   isSpotifyUserAvailable,
 } from "./sources/spotify.js";
@@ -44,6 +48,14 @@ async function main(): Promise<void> {
 
   if (USER_ID) {
     console.log("[Lanyard] Presence enabled — song, artist, album, and art (priority 1)");
+  }
+
+  if (isLastFmPlayCountAvailable) {
+    console.log(
+      `[Last.fm] Track playcount enabled (primary, fallback → stats.fm) — ${getLastFmKeySummary()}`
+    );
+  } else {
+    console.log("[Last.fm] Not configured — track playcount using stats.fm only");
   }
 
   let effectiveLs = ENABLE_LISTENING_STATS;

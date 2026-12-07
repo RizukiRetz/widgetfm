@@ -258,6 +258,8 @@ Copy `.env.example` to `.env` and fill in your credentials:
 | `SPOTIFY_CLIENT_ID` | ⚪ Optional | [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) — currently-playing / art fallback |
 | `SPOTIFY_CLIENT_SECRET` | ⚪ Optional | Same app as above |
 | `SPOTIFY_REFRESH_TOKEN` | ⚪ Optional | Run `npm run spotify-auth` once after setting the two above |
+| `LAST_FM_USERNAME` | ⚪ Optional | Your Last.fm username — enables real-time Last.fm track playcount (`npcount`) with automatic fallback to stats.fm |
+| `LASTFM_API_KEYS` | ⚪ Optional | Comma-separated Last.fm API keys (`key1,key2`) for automatic failover if key #1 expires or hits rate limit (`API_KEY` / `API_KEY_2` also supported) |
 | `ADMIN_TOKEN` | ⚪ Optional | Required **only** if running `npm run admin` bound to LAN (`--host 0.0.0.0`) |
 
 Additional settings (intervals, stat slot types, rotation, `TA_SUBTITLE3`, image pool size, fail-fast timeouts, initial blacklisted hashes) can be tuned in [`src/config.ts`](src/config.ts).

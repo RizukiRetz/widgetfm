@@ -27,6 +27,10 @@ import {
 import { formatNpCount, stripExplicit } from "../npcount.js";
 import { getLanyardPresence } from "../sources/lanyard.js";
 import {
+  getLastFmTrackPlayCount,
+  isLastFmPlayCountAvailable,
+} from "../sources/lastfm.js";
+import {
   getCurrentlyPlaying,
   getRecentlyPlayed,
   isSpotifySearchAvailable,
@@ -422,11 +426,11 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         fixedBannerUrl = `https://wsrv.nl/?url=${fixedBannerUrl.replace(/^https?:\/\//i, "")}&output=jpg&q=85`;
       }
 
-      // 6. npcount (5-layer Spotify Track ID resolution + replay/on-repeat refresh E7)
+      // 6. npcount: Last.fm primary (instant userplaycount + multi-key failover) → stats.fm fallback
       // Re-fetches when:
       //  - track changes, OR
       //  - Lanyard start timestamp advances (same song restarted on repeat), OR
-      //  - every LS_SLOW_INTERVAL_MS (60s) while Now Playing (catches stats.fm sync delay), OR
+      //  - every LS_SLOW_INTERVAL_MS (60s) (catches mid-song scrobble / stats.fm sync delay), OR
       //  - previous count was 0 and stats.fm trackId just appeared.
       const npCountKey = `${displayTrack}::${displayArtist}::${effectiveSpId ?? ""}`;
       const isNewTrack = npCountKey !== prevNpCountKey;
@@ -451,15 +455,40 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
       }
 
       if (shouldRefreshCount) {
-        const count = await getTrackPlayCount({
-          trackId: sameAsSf ? sf.trackId : null,
-          title: displayTrack,
-          artist: effectivePrimaryArtist,
-          spotifyTrackId: effectiveSpId,
-          forceRefresh: replayedOnRepeat || periodicRefresh,
-        });
+        let count: number | null = null;
+        let lfmAlbum: string | null = null;
+        let countSource: "last.fm" | "stats.fm" = "stats.fm";
+
+        if (isLastFmPlayCountAvailable) {
+          const lfmArtist =
+            sameAsSf && sf.primaryArtist && sf.primaryArtist !== "Unknown"
+              ? sf.primaryArtist
+              : effectivePrimaryArtist;
+          const lfmRes = await getLastFmTrackPlayCount({
+            artist: lfmArtist,
+            displayArtist,
+            track: displayTrack,
+          });
+          if (lfmRes !== null) {
+            count = lfmRes.count;
+            lfmAlbum = lfmRes.albumTitle;
+            countSource = "last.fm";
+          }
+        }
+
+        if (count === null) {
+          count = await getTrackPlayCount({
+            trackId: sameAsSf ? sf.trackId : null,
+            title: displayTrack,
+            artist: effectivePrimaryArtist,
+            spotifyTrackId: effectiveSpId,
+            forceRefresh: replayedOnRepeat || periodicRefresh,
+          });
+          countSource = "stats.fm";
+        }
+
         const scrobbleAlbum = sameAsSf ? stripExplicit(sf.album) : "";
-        const albumTitle = activeOverride?.album || scrobbleAlbum;
+        const albumTitle = activeOverride?.album || scrobbleAlbum || lfmAlbum;
         const nextNpCount = formatNpCount(count, albumTitle, displayTrack);
         const countChanged = nextNpCount !== cachedNpCount;
 
@@ -468,7 +497,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         prevNpCountKey = npCountKey;
         lastNpCountFetch = now;
         if (isNewTrack || countChanged) {
-          console.log(`[LS] npcount: ${cachedNpCount}`);
+          console.log(`[LS] npcount (${countSource}): ${cachedNpCount}`);
         }
       }
 

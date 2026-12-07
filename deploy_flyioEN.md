@@ -50,6 +50,14 @@ flyctl secrets set -a widgetfm-rizuki `
   SPOTIFY_REFRESH_TOKEN="your_spotify_refresh_token"
 ```
 
+**Optional Last.fm playcount secrets** (real-time track `npcount` with multi-key failover, falls back to stats.fm if all keys expire):
+
+```powershell
+flyctl secrets set -a widgetfm-rizuki `
+  LAST_FM_USERNAME="your_lastfm_username" `
+  LASTFM_API_KEYS="primary_api_key,fallback_api_key"
+```
+
 Verify set secret names (values remain hidden):
 ```powershell
 flyctl secrets list -a widgetfm-rizuki

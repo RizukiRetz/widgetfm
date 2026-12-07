@@ -23,6 +23,39 @@ export type TopArtistsRange = "lifetime" | "months" | "weeks";
 
 // ── Credentials & Environment ────────────────────────────────────────────────
 export const STATSFM_USERNAME = (process.env.STATSFM_USERNAME ?? "").trim();
+export const LASTFM_USERNAME = (
+  process.env.LAST_FM_USERNAME ??
+  process.env.LASTFM_USERNAME ??
+  ""
+).trim();
+
+// Multi-key Last.fm API key chain (automatic failover: key #1 → key #2 → ...).
+// Supports LASTFM_API_KEYS="key1,key2" and/or individual API_KEY / API_KEY_2 / LASTFM_API_KEY_* vars.
+function parseLastFmApiKeys(): readonly string[] {
+  const rawList: string[] = [];
+  const csv = (process.env.LASTFM_API_KEYS ?? "").trim();
+  if (csv) {
+    for (const part of csv.split(/[\s,;]+/)) {
+      if (part.trim()) rawList.push(part.trim());
+    }
+  }
+  const singles = [
+    process.env.LASTFM_API_KEY,
+    process.env.API_KEY,
+    process.env.LASTFM_API_KEY_2,
+    process.env.API_KEY_2,
+    process.env.LASTFM_API_KEY_FALLBACK,
+    process.env.LASTFM_API_KEY_3,
+    process.env.API_KEY_3,
+  ];
+  for (const s of singles) {
+    const clean = (s ?? "").trim();
+    if (clean) rawList.push(clean);
+  }
+  return Array.from(new Set(rawList));
+}
+
+export const LASTFM_API_KEYS: readonly string[] = parseLastFmApiKeys();
 export const USER_ID = (process.env.USER_ID ?? "").trim();
 
 export const LS_APPLICATION_ID = (process.env.APPLICATION_ID ?? "").trim();
@@ -136,6 +169,7 @@ export const INITIAL_BLACKLISTED_HASHES: readonly { hash: string; reason: string
 ];
 
 // ── API Endpoints & Headers ──────────────────────────────────────────────────
+export const LASTFM_API_BASE = "https://ws.audioscrobbler.com/2.0/";
 export const STATSFM_API_BASE = "https://api-v2.stats.fm/api/v1";
 export const STATSFM_HEADERS: Record<string, string> = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
