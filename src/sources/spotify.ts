@@ -16,6 +16,8 @@ export interface SpotifyTrackData {
 
 export interface SpotifyCurrentlyPlaying extends SpotifyTrackData {
   isPlaying: boolean;
+  progressMs: number | null;
+  timestampMs: number | null;
 }
 
 interface TokenCache {
@@ -156,6 +158,8 @@ async function getUserToken(): Promise<string | null> {
 export async function getCurrentlyPlaying(): Promise<SpotifyCurrentlyPlaying> {
   const empty: SpotifyCurrentlyPlaying = {
     isPlaying: false,
+    progressMs: null,
+    timestampMs: null,
     song: null,
     artist: null,
     album: null,
@@ -206,6 +210,8 @@ export async function getCurrentlyPlaying(): Promise<SpotifyCurrentlyPlaying> {
 
     return {
       isPlaying: Boolean(data.is_playing),
+      progressMs: typeof data.progress_ms === "number" ? data.progress_ms : null,
+      timestampMs: typeof data.timestamp === "number" ? data.timestamp : null,
       song: String(item.name ?? "").trim() || null,
       artist: artists || null,
       album: String(item.album?.name ?? "").trim() || null,

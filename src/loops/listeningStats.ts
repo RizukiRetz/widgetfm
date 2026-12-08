@@ -38,6 +38,7 @@ import {
   isSpotifySearchAvailable,
   isSpotifyUserAvailable,
   searchTrackAlbumArt,
+  type SpotifyCurrentlyPlaying,
 } from "../sources/spotify.js";
 import {
   getRecentStream,
@@ -45,9 +46,93 @@ import {
   getTrackPlayCount,
   getUserStats,
   normTitle,
+  type RecentStreamResult,
+  type StatsFmTrackFields,
   type UserStats,
 } from "../sources/statsfm.js";
 import { normalizeArtistKey } from "../db.js";
+
+/** Clock-skew margin (5s) when comparing stats.fm recent endTime against lastLiveTrack.seenAtMs. */
+export const STALE_RECENT_CLOCK_MARGIN_MS = 5_000;
+/** Minimum playback progress (30s) before a paused Spotify track overrides an older completed recent stream. */
+export const PAUSED_TRACK_MIN_PROGRESS_MS = 30_000;
+
+export interface LiveTrackSnapshot {
+  url: string | null;
+  album: string | null;
+  song: string;
+  artist: string | null;
+  spId: string | null;
+  artistId: string | null;
+  seenAtMs: number;
+}
+
+export function snapshotMatchesTrack(
+  snap: Pick<LiveTrackSnapshot, "spId" | "song">,
+  spotifyTrackId: string | null | undefined,
+  title: string | null | undefined
+): boolean {
+  if (snap.spId && spotifyTrackId && snap.spId === spotifyTrackId) return true;
+  return Boolean(title && normTitle(snap.song) === normTitle(title));
+}
+
+export function snapshotMatchesSf(
+  snap: Pick<LiveTrackSnapshot, "spId" | "song">,
+  sf: Pick<StatsFmTrackFields, "spotifyIds" | "track">
+): boolean {
+  if (snap.spId && sf.spotifyIds.includes(snap.spId)) return true;
+  return normTitle(snap.song) === normTitle(sf.track);
+}
+
+/**
+ * Decide whether `lastLiveTrack` should be retained during `Last Played`:
+ *  - `"match"`        → stats.fm reports the exact same track (keeps live artwork & artist order).
+ *  - `"older_recent"` → stats.fm `/streams/current` expired during a long pause and fell back to an
+ *                       earlier completed stream whose `endTimeMs` predates `lastLiveTrack.seenAtMs`.
+ *  - `"release"`      → a newer track is active or completed after `lastLiveTrack`.
+ */
+export function shouldRetainLastLiveTrack(
+  lastLive: LiveTrackSnapshot,
+  recent: Pick<RecentStreamResult, "source" | "endTimeMs" | "info">
+): "match" | "older_recent" | "release" {
+  if (snapshotMatchesSf(lastLive, recent.info)) {
+    return "match";
+  }
+  if (
+    recent.source === "recent" &&
+    recent.endTimeMs !== null &&
+    recent.endTimeMs < lastLive.seenAtMs - STALE_RECENT_CLOCK_MARGIN_MS
+  ) {
+    return "older_recent";
+  }
+  return "release";
+}
+
+/**
+ * Decide whether a paused track from Spotify `/me/player/currently-playing` should be used
+ * as the `Last Played` track (e.g. cold start while paused at 3:41/3:43 before completion).
+ */
+export function shouldUsePausedSpotifyTrack(
+  sp: SpotifyCurrentlyPlaying,
+  recent: Pick<RecentStreamResult, "source" | "endTimeMs" | "info">
+): boolean {
+  if (!sp.song || sp.isPlaying) return false;
+  const matchesSf =
+    Boolean(sp.trackId && recent.info.spotifyIds.includes(sp.trackId)) ||
+    normTitle(sp.song) === normTitle(recent.info.track);
+  if (matchesSf) return true;
+
+  if (recent.source !== "recent") return false;
+  if ((sp.progressMs ?? 0) < PAUSED_TRACK_MIN_PROGRESS_MS) return false;
+  if (
+    recent.endTimeMs !== null &&
+    sp.timestampMs !== null &&
+    sp.timestampMs < recent.endTimeMs
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /** Shared live artist state read by Top Artists loop to avoid bannermini duplicates. */
 export const sharedLsState: {
@@ -217,22 +302,16 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
   let prevArtKey = "";
   let prevLiveUrl: string | null = null;
   let spotifyLpFetched = false;
-  let lastLiveTrack: {
-    url: string | null;
-    album: string | null;
-    song: string;
-    artist: string | null;
-    spId: string | null;
-    artistId: string | null;
-  } | null = null;
-  let cachedLp: {
+  let lastLiveTrack: LiveTrackSnapshot | null = null;
+  type CachedLpTrack = {
     url: string | null;
     album: string | null;
     song: string | null;
     artist: string | null;
     spId: string | null;
     artistId: string | null;
-  } | null = null;
+  };
+  let cachedLp: CachedLpTrack | null = null;
 
   let prevSearchKey = "";
   let searchFetched = false;
@@ -266,7 +345,9 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
       let nowPlaying: "Now Playing" | "Last Played" = recent.status;
       const sf = recent.info;
 
-      const artKey = `${sf.trackId ?? sf.track}::${sf.artist}`;
+      const artKey = `${sf.trackId ?? sf.track}::${sf.artist}::${
+        recent.source === "recent" ? (recent.endTimeMs ?? "") : "current"
+      }`;
       if (artKey !== prevArtKey) {
         spotifyLpFetched = false;
         cachedLp = null;
@@ -284,6 +365,8 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         artistId: string | null;
         startTs: number | null;
       } | null = null;
+      let checkedSpotifyCurrentThisPoll = false;
+      let spotifyPausedThisPoll: SpotifyCurrentlyPlaying | null = null;
 
       if (USER_ID) {
         const lan = await getLanyardPresence(USER_ID);
@@ -301,28 +384,11 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           if (lan.artUrl && lan.artUrl !== prevLiveUrl) {
             console.log("[LS] bannerwidgettop: Lanyard");
           }
-        } else if (nowPlaying === "Now Playing" && isSpotifyUserAvailable) {
-          const sp = await getCurrentlyPlaying();
-          if (sp.isPlaying && sp.song) {
-            nowPlaying = "Now Playing";
-            live = {
-              url: sp.artUrl,
-              album: sp.album,
-              song: sp.song,
-              artist: sp.artist,
-              spId: sp.trackId,
-              artistId: sp.artistId,
-              startTs: null,
-            };
-            if (sp.artUrl && sp.artUrl !== prevLiveUrl) {
-              console.log(`[LS] Now Playing: Spotify → ${sp.song}`);
-            }
-          } else {
-            nowPlaying = "Last Played";
-            console.log("[LS] Now Playing → Last Played (Lanyard + Spotify inactive)");
-          }
         }
-      } else if (nowPlaying === "Now Playing" && isSpotifyUserAvailable) {
+      }
+
+      if (!live && nowPlaying === "Now Playing" && isSpotifyUserAvailable) {
+        checkedSpotifyCurrentThisPoll = true;
         const sp = await getCurrentlyPlaying();
         if (sp.isPlaying && sp.song) {
           nowPlaying = "Now Playing";
@@ -335,13 +401,35 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
             artistId: sp.artistId,
             startTs: null,
           };
+          if (sp.artUrl && sp.artUrl !== prevLiveUrl) {
+            console.log(`[LS] Now Playing: Spotify → ${sp.song}`);
+          }
         } else {
           nowPlaying = "Last Played";
-          console.log("[LS] Now Playing → Last Played (Spotify inactive)");
+          if (sp.song) {
+            spotifyPausedThisPoll = sp;
+            if (!lastLiveTrack || !snapshotMatchesTrack(lastLiveTrack, sp.trackId, sp.song)) {
+              lastLiveTrack = {
+                url: sp.artUrl,
+                album: sp.album,
+                song: sp.song,
+                artist: sp.artist,
+                spId: sp.trackId,
+                artistId: sp.artistId,
+                seenAtMs: Math.min(now, sp.timestampMs ?? now),
+              };
+            } else if (!lastLiveTrack.artistId && sp.artistId) {
+              lastLiveTrack.artistId = sp.artistId;
+            }
+          }
+          console.log(
+            USER_ID
+              ? "[LS] Now Playing → Last Played (Lanyard + Spotify inactive)"
+              : "[LS] Now Playing → Last Played (Spotify inactive)"
+          );
         }
       }
 
-      prevLiveUrl = live?.url ?? null;
       if (live?.song) {
         lastLiveTrack = {
           url: live.url,
@@ -350,58 +438,122 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           artist: live.artist,
           spId: live.spId,
           artistId: live.artistId,
+          seenAtMs: now,
         };
       }
 
-      // 4. Last Played metadata override (prevents artwork changes & reversed stats.fm collab artists):
-      //    4a. Retain exact Lanyard/Spotify snapshot from the song that just finished/paused
-      //    4b. Spotify /me/player/recently-played (exact release + artist order)
-      //    4c. Spotify GET /v1/tracks/{sf.spotifyId} (exact release on cold start / paused track)
+      // 4. Last Played metadata override (prevents artwork changes, reversed collab artists,
+      //    and reverting to an older completed track when a paused song's /streams/current expires):
+      //    4a. Retain exact Lanyard/Spotify snapshot while sf matches or is an older completed recent stream
+      //    4b. Spotify /me/player/currently-playing (cold-start paused track) & /recently-played
+      //    4c. Spotify GET /v1/tracks/{sf.spotifyId} (exact release on cold start)
       if (nowPlaying === "Last Played" && !live && !cachedLp && lastLiveTrack) {
-        const matchesLastId = Boolean(
-          lastLiveTrack.spId && sf.spotifyIds.includes(lastLiveTrack.spId)
-        );
-        const matchesLastTitle =
-          normTitle(lastLiveTrack.song) === normTitle(sf.track);
-        if (matchesLastId || matchesLastTitle) {
-          cachedLp = { ...lastLiveTrack };
+        const decision = shouldRetainLastLiveTrack(lastLiveTrack, recent);
+        if (decision === "match" || decision === "older_recent") {
+          cachedLp = {
+            url: lastLiveTrack.url,
+            album: lastLiveTrack.album,
+            song: lastLiveTrack.song,
+            artist: lastLiveTrack.artist,
+            spId: lastLiveTrack.spId,
+            artistId: lastLiveTrack.artistId,
+          };
           spotifyLpFetched = true;
           console.log(
-            `[LS] Last Played: retained live metadata → ${cachedLp.song} — ${cachedLp.artist ?? sf.artist}`
+            decision === "match"
+              ? `[LS] Last Played: retained live metadata → ${cachedLp.song} — ${cachedLp.artist ?? sf.artist}`
+              : `[LS] Last Played: keeping paused/live track '${cachedLp.song}' (ignoring older stats.fm recent '${sf.track}')`
           );
+        } else if (recent.source === "recent" && recent.endTimeMs !== null) {
+          // A newer completed stream has arrived after lastLiveTrack — release retention
+          lastLiveTrack = null;
         }
       }
 
       if (nowPlaying === "Last Played" && !live && !spotifyLpFetched) {
         spotifyLpFetched = true;
         if (isSpotifyUserAvailable) {
-          const spLp = await getRecentlyPlayed();
-          if (spLp?.song) {
-            const matchesId = Boolean(
-              spLp.trackId && sf.spotifyIds.includes(spLp.trackId)
-            );
-            const matchesTitle = normTitle(spLp.song) === normTitle(sf.track);
-            if (matchesId || matchesTitle) {
-              cachedLp = {
-                url: spLp.artUrl,
-                album: spLp.album,
-                song: spLp.song,
-                artist: spLp.artist,
-                spId: spLp.trackId,
-                artistId: spLp.artistId,
+          const spCur = checkedSpotifyCurrentThisPoll
+            ? spotifyPausedThisPoll
+            : await getCurrentlyPlaying();
+          if (spCur?.isPlaying && spCur.song) {
+            nowPlaying = "Now Playing";
+            spotifyLpFetched = false;
+            live = {
+              url: spCur.artUrl,
+              album: spCur.album,
+              song: spCur.song,
+              artist: spCur.artist,
+              spId: spCur.trackId,
+              artistId: spCur.artistId,
+              startTs: null,
+            };
+            lastLiveTrack = {
+              url: live.url,
+              album: live.album,
+              song: live.song,
+              artist: live.artist,
+              spId: live.spId,
+              artistId: live.artistId,
+              seenAtMs: now,
+            };
+            if (spCur.artUrl && spCur.artUrl !== prevLiveUrl) {
+              console.log(`[LS] Now Playing: Spotify → ${spCur.song}`);
+            }
+          } else if (spCur && shouldUsePausedSpotifyTrack(spCur, recent)) {
+            cachedLp = {
+              url: spCur.artUrl,
+              album: spCur.album,
+              song: spCur.song,
+              artist: spCur.artist,
+              spId: spCur.trackId,
+              artistId: spCur.artistId,
+            };
+            if (!lastLiveTrack || !snapshotMatchesTrack(lastLiveTrack, spCur.trackId, spCur.song)) {
+              lastLiveTrack = {
+                url: spCur.artUrl,
+                album: spCur.album,
+                song: spCur.song!,
+                artist: spCur.artist,
+                spId: spCur.trackId,
+                artistId: spCur.artistId,
+                seenAtMs: Math.min(now, spCur.timestampMs ?? now),
               };
-              console.log(
-                `[LS] Last Played: Spotify recently-played → ${spLp.song} — ${spLp.artist ?? sf.artist}`
+            }
+            console.log(
+              `[LS] Last Played: Spotify paused track → ${spCur.song} — ${spCur.artist ?? sf.artist}`
+            );
+          }
+
+          if (!cachedLp && !live) {
+            const spLp = await getRecentlyPlayed();
+            if (spLp?.song) {
+              const matchesId = Boolean(
+                spLp.trackId && sf.spotifyIds.includes(spLp.trackId)
               );
-            } else if (DEBUG) {
-              console.log(
-                `[LS] Spotify recently-played mismatch ('${spLp.song}' != '${sf.track}'), skipped`
-              );
+              const matchesTitle = normTitle(spLp.song) === normTitle(sf.track);
+              if (matchesId || matchesTitle) {
+                cachedLp = {
+                  url: spLp.artUrl,
+                  album: spLp.album,
+                  song: spLp.song,
+                  artist: spLp.artist,
+                  spId: spLp.trackId,
+                  artistId: spLp.artistId,
+                };
+                console.log(
+                  `[LS] Last Played: Spotify recently-played → ${spLp.song} — ${spLp.artist ?? sf.artist}`
+                );
+              } else if (DEBUG) {
+                console.log(
+                  `[LS] Spotify recently-played mismatch ('${spLp.song}' != '${sf.track}'), skipped`
+                );
+              }
             }
           }
         }
 
-        if (!cachedLp && sf.spotifyId && isSpotifySearchAvailable) {
+        if (!cachedLp && !live && sf.spotifyId && isSpotifySearchAvailable) {
           const spById = await getTrackById(sf.spotifyId);
           if (spById?.song) {
             cachedLp = {
@@ -418,6 +570,32 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
           }
         }
       }
+
+      // If stats.fm /streams/current is showing a paused track (e.g. cold start while paused),
+      // snapshot it once without advancing seenAtMs so it won't revert when /streams/current expires.
+      if (
+        recent.source === "current" &&
+        !live &&
+        sf.track &&
+        (!lastLiveTrack || !snapshotMatchesSf(lastLiveTrack, sf))
+      ) {
+        const lp: CachedLpTrack | null = cachedLp;
+        const useCached: boolean = Boolean(
+          lp?.song &&
+            snapshotMatchesSf({ spId: lp.spId, song: lp.song }, sf)
+        );
+        lastLiveTrack = {
+          url: useCached ? (lp?.url ?? null) : null,
+          album: useCached ? (lp?.album ?? null) : (stripExplicit(sf.album) || null),
+          song: useCached && lp?.song ? lp.song : sf.track,
+          artist: useCached ? (lp?.artist ?? null) : sf.artist,
+          spId: useCached ? (lp?.spId ?? null) : sf.spotifyId,
+          artistId: useCached ? (lp?.artistId ?? null) : sf.artistSpotifyId,
+          seenAtMs: now,
+        };
+      }
+
+      prevLiveUrl = live?.url ?? null;
 
       const activeOverride = live ?? cachedLp;
       const effectiveSpId =

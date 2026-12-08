@@ -31,6 +31,8 @@ export interface StatsFmTrackFields {
 
 export interface RecentStreamResult {
   status: "Now Playing" | "Last Played";
+  source: "current" | "recent";
+  endTimeMs: number | null;
   info: StatsFmTrackFields;
 }
 
@@ -262,6 +264,8 @@ export async function getRecentStream(
   if (current && current.info.track) {
     return {
       status: current.isPlaying ? "Now Playing" : "Last Played",
+      source: "current",
+      endTimeMs: null,
       info: current.info,
     };
   }
@@ -283,8 +287,14 @@ export async function getRecentStream(
     throw new Error(`stats.fm streams/recent returned no tracks for '${username}'`);
   }
 
+  const rawEnd = items[0]?.endTime;
+  const parsedEnd = typeof rawEnd === "string" ? Date.parse(rawEnd) : Number(rawEnd);
+  const endTimeMs = Number.isFinite(parsedEnd) && parsedEnd > 0 ? parsedEnd : null;
+
   return {
     status: "Last Played",
+    source: "recent",
+    endTimeMs,
     info: extractTrackFields(items[0].track),
   };
 }
