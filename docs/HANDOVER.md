@@ -1,6 +1,6 @@
 # WidgetFM — Handover Guide untuk New Conversation (`docs/HANDOVER.md`)
 
-> Terakhir diperbarui: **2026-12-08** | Branch aktif: **`typescript`** | Commit kode terakhir: **`952a395`**
+> Terakhir diperbarui: **2026-12-08** | Branch aktif: **`typescript`** | Commit kode terakhir: **`12d70fc`**
 
 ---
 
@@ -9,7 +9,7 @@
 | Komponen | Status | Detail |
 |---|---|---|
 | **Repo lokal** | Aktif di `E:\Bot\widgetfm` | Branch **`typescript`** (sinkron dengan `origin/typescript`). Branch **`master`** masih berisi versi Python lama dan **belum di-merge** (menunggu konfirmasi stabilitas dari pemilik). |
-| **Fly.io App** | 🟢 Running 24/7 | App: `widgetfm-rizuki`, **murni 1 machine** (`83ddde7c4442d8`, `wispy-cloud-3934`), region **`iad`**, `shared-cpu-1x:256MB`, image terbaru dari commit `952a395`. |
+| **Fly.io App** | 🟢 Running 24/7 | App: `widgetfm-rizuki`, **murni 1 machine** (`83ddde7c4442d8`, `wispy-cloud-3934`), region **`iad`**, `shared-cpu-1x:256MB`, image terbaru dari commit `12d70fc`. |
 | **Turso Cloud DB** | 🟢 Active | Database **`widgetfm`** (`~631+` artis, `~9.940+` URL gambar aktif, `track_id_map`, `blacklisted_hashes`). Terhubung dari Fly.io dan juga dari `.env` lokal pemilik. |
 | **Last.fm Playcount** | 🟢 Active (2-Key Failover) | `LAST_FM_USERNAME` & `LASTFM_API_KEYS` (2 key aktif) terpasang di Fly.io secrets. Primary `npcount` dari Last.fm, otomatis failover key #1 → key #2, lalu fallback ke stats.fm bila semua key gagal. |
 | **Local Web Admin** | 🟢 Ready | `npm run admin` (`127.0.0.1:3000`, atau `--host 0.0.0.0` dengan `ADMIN_TOKEN`), dilengkapi modal **Edit URL** & **Add Manual** dengan builder **wsrv.nl** interaktif + live preview. |
