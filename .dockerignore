@@ -29,6 +29,7 @@ debug.json
 
 # Local assets & documentation
 assets/
+docs/
 showcase/
 icon/
 *.md
