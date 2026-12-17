@@ -96,10 +96,89 @@ async function readJsonBody(req: http.IncomingMessage): Promise<any> {
   return raw ? JSON.parse(raw) : {};
 }
 
+const PHOTON_PARAMS = new Set([
+  "ssl", "fit", "resize", "w", "h", "crop", "quality", "strip", "zoom", "lb", "ulb",
+]);
+
+function unwrapProxyImageUrl(rawUrl: string): string {
+  let current = rawUrl.trim();
+  for (let depth = 0; depth < 3; depth++) {
+    if (!/^https?:\/\//i.test(current)) break;
+    let parsed: URL;
+    try {
+      parsed = new URL(current);
+    } catch {
+      break;
+    }
+    const host = parsed.hostname.toLowerCase();
+
+    if (/^i[0-3]\.wp\.com$/i.test(host)) {
+      const stripped = parsed.pathname.replace(/^\/+/, "");
+      const slashIdx = stripped.indexOf("/");
+      if (slashIdx > 0) {
+        const targetHost = stripped.slice(0, slashIdx);
+        const targetPath = stripped.slice(slashIdx);
+        if (targetHost.includes(".")) {
+          const proto = parsed.searchParams.get("ssl") === "0" ? "http:" : "https:";
+          const kept = new URLSearchParams();
+          for (const [k, v] of parsed.searchParams.entries()) {
+            if (!PHOTON_PARAMS.has(k.toLowerCase())) kept.append(k, v);
+          }
+          const qs = kept.toString();
+          current = `${proto}//${targetHost}${targetPath}${qs ? `?${qs}` : ""}`;
+          continue;
+        }
+      }
+    }
+
+    if (parsed.pathname === "/_next/image") {
+      const inner = (parsed.searchParams.get("url") ?? "").trim();
+      if (inner) {
+        try {
+          current = /^https?:\/\//i.test(inner)
+            ? inner
+            : new URL(inner, parsed.origin).toString();
+          continue;
+        } catch {}
+      }
+    }
+
+    const cfMatch = /^\/cdn-cgi\/image\/[^/]+\/(.+)$/i.exec(parsed.pathname);
+    if (cfMatch?.[1]) {
+      const target = cfMatch[1];
+      current = /^https?:\/\//i.test(target)
+        ? `${target}${parsed.search}`
+        : `${parsed.origin}/${target.replace(/^\/+/, "")}${parsed.search}`;
+      continue;
+    }
+
+    if (host === "substackcdn.com") {
+      const subMatch = /^\/image\/fetch\/[^/]+\/(https?(?:%3A|:).+)$/i.exec(parsed.pathname);
+      if (subMatch?.[1]) {
+        try {
+          const decoded = decodeURIComponent(subMatch[1]);
+          if (/^https?:\/\//i.test(decoded)) {
+            current = decoded;
+            continue;
+          }
+        } catch {}
+      }
+    }
+
+    break;
+  }
+  return current;
+}
+
 function toWsrvSquare(rawUrl: string): string {
-  if (rawUrl.startsWith("https://wsrv.nl/")) return rawUrl;
-  const clean = rawUrl.replace(/^https?:\/\//i, "");
-  return `https://wsrv.nl/?url=${clean}&w=300&h=300&fit=cover&a=entropy&output=jpg&q=80`;
+  if (/^https?:\/\/(?:wsrv\.nl|images\.weserv\.nl)\//i.test(rawUrl)) return rawUrl;
+  const unwrapped = unwrapProxyImageUrl(rawUrl);
+  const noHttps = unwrapped.replace(/^https:\/\//i, "");
+  const encodedSrc =
+    /[?&#\s+]/.test(noHttps) || /^http:\/\//i.test(unwrapped)
+      ? encodeURIComponent(unwrapped)
+      : noHttps;
+  return `https://wsrv.nl/?url=${encodedSrc}&w=300&h=300&fit=cover&a=entropy&output=jpg&q=80`;
 }
 
 async function checkUrlStatus(url: string): Promise<{

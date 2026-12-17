@@ -578,6 +578,22 @@
       max-height: 64px;
       overflow-y: auto;
     }
+    .add-preview-err {
+      padding: 8px;
+      font-size: 11px;
+      line-height: 1.35;
+      color: #ff9a9e;
+      text-align: center;
+      word-break: break-word;
+    }
+    .unwrap-note {
+      font-size: 11px;
+      color: #a5b4fc;
+      background: rgba(88, 101, 242, 0.12);
+      border: 1px solid rgba(88, 101, 242, 0.35);
+      border-radius: 6px;
+      padding: 5px 8px;
+    }
   </style>
 </head>
 <body>
@@ -683,6 +699,7 @@
             <span class="muted" style="font-weight:400;">Preview only — not saved until you click Save</span>
           </div>
           <div id="addPreviewGrid" class="add-preview-grid"></div>
+          <div id="addUnwrapNote" class="unwrap-note" style="display:none;"></div>
           <div id="addOutputUrlPreview" class="add-url-preview" style="display:none;"></div>
         </div>
       </div>
@@ -835,16 +852,124 @@
       }
     }
 
+    const PHOTON_PARAMS = new Set([
+      "ssl", "fit", "resize", "w", "h", "crop", "quality", "strip", "zoom", "lb", "ulb",
+    ]);
+
+    /**
+     * Unwrap image CDN proxies that wsrv.nl blocks by policy (e.g. WordPress Jetpack Photon
+     * i0..i3.wp.com, Next.js /_next/image, Cloudflare /cdn-cgi/image, Substack CDN) so wsrv.nl
+     * fetches the origin image directly.
+     */
+    function unwrapProxyImageUrl(rawUrl) {
+      let current = String(rawUrl ?? "").trim();
+      let unwrappedFrom = null;
+
+      for (let depth = 0; depth < 3; depth++) {
+        if (!/^https?:\/\//i.test(current)) break;
+        let parsed;
+        try {
+          parsed = new URL(current);
+        } catch {
+          break;
+        }
+
+        const host = parsed.hostname.toLowerCase();
+
+        // 1. WordPress Jetpack Photon: https://i0.wp.com/<host>/<path>?...
+        if (/^i[0-3]\.wp\.com$/i.test(host)) {
+          const stripped = parsed.pathname.replace(/^\/+/, "");
+          const slashIdx = stripped.indexOf("/");
+          if (slashIdx > 0) {
+            const targetHost = stripped.slice(0, slashIdx);
+            const targetPath = stripped.slice(slashIdx);
+            if (targetHost.includes(".")) {
+              const proto = parsed.searchParams.get("ssl") === "0" ? "http:" : "https:";
+              const kept = new URLSearchParams();
+              for (const [k, v] of parsed.searchParams.entries()) {
+                if (!PHOTON_PARAMS.has(k.toLowerCase())) kept.append(k, v);
+              }
+              const qs = kept.toString();
+              current = `${proto}//${targetHost}${targetPath}${qs ? `?${qs}` : ""}`;
+              unwrappedFrom = unwrappedFrom || host;
+              continue;
+            }
+          }
+        }
+
+        // 2. Next.js Image Optimization: https://site/_next/image?url=...
+        if (parsed.pathname === "/_next/image") {
+          const inner = (parsed.searchParams.get("url") ?? "").trim();
+          if (inner) {
+            try {
+              current = /^https?:\/\//i.test(inner)
+                ? inner
+                : new URL(inner, parsed.origin).toString();
+              unwrappedFrom = unwrappedFrom || "/_next/image";
+              continue;
+            } catch {}
+          }
+        }
+
+        // 3. Cloudflare Image Resizing: https://site/cdn-cgi/image/<opts>/<target>
+        const cfMatch = /^\/cdn-cgi\/image\/[^/]+\/(.+)$/i.exec(parsed.pathname);
+        if (cfMatch && cfMatch[1]) {
+          const target = cfMatch[1];
+          current = /^https?:\/\//i.test(target)
+            ? `${target}${parsed.search}`
+            : `${parsed.origin}/${target.replace(/^\/+/, "")}${parsed.search}`;
+          unwrappedFrom = unwrappedFrom || "/cdn-cgi/image";
+          continue;
+        }
+
+        // 4. Substack CDN proxy: https://substackcdn.com/image/fetch/<opts>/<encoded-url>
+        if (host === "substackcdn.com" || host === "bucketeer-e05bbc84-baa3-437e-9518-adb32be77984.s3.amazonaws.com") {
+          const subMatch = /^\/image\/fetch\/[^/]+\/(https?(?:%3A|:).+)$/i.exec(parsed.pathname);
+          if (subMatch && subMatch[1]) {
+            try {
+              const decoded = decodeURIComponent(subMatch[1]);
+              if (/^https?:\/\//i.test(decoded)) {
+                current = decoded;
+                unwrappedFrom = unwrappedFrom || host;
+                continue;
+              }
+            } catch {}
+          }
+        }
+
+        break;
+      }
+
+      return { url: current, unwrappedFrom };
+    }
+
+    async function fetchWsrvErrorReason(url) {
+      if (!/^https?:\/\/(?:wsrv\.nl|images\.weserv\.nl)\//i.test(url)) return null;
+      try {
+        const res = await fetch(url);
+        const data = await res.json().catch(() => null);
+        if (data && data.message) {
+          return `wsrv ${data.code || res.status}: ${data.message}`;
+        }
+        return `wsrv HTTP ${res.status}`;
+      } catch {
+        return null;
+      }
+    }
+
     function buildWsrvUrl(sourceUrl, opts) {
       const cleanSrc = String(sourceUrl ?? "").trim();
       if (!cleanSrc) return "";
       if (!opts.enabled) return cleanSrc;
 
+      // Auto-unwrap known proxy CDNs (e.g. i0.wp.com) that wsrv.nl blocks by policy
+      const { url: effectiveSrc } = unwrapProxyImageUrl(cleanSrc);
+
       // Keep clean readable url= when no inner query/fragment exists, otherwise URI-encode
       let encodedSrc;
-      const noHttps = cleanSrc.replace(/^https:\/\//i, "");
-      if (/[?&#\s+]/.test(noHttps) || /^http:\/\//i.test(cleanSrc)) {
-        encodedSrc = encodeURIComponent(cleanSrc);
+      const noHttps = effectiveSrc.replace(/^https:\/\//i, "");
+      if (/[?&#\s+]/.test(noHttps) || /^http:\/\//i.test(effectiveSrc)) {
+        encodedSrc = encodeURIComponent(effectiveSrc);
       } else {
         encodedSrc = noHttps;
       }
@@ -1305,6 +1430,11 @@
         placeholder.textContent = "Failed to load image preview";
         statusEl.className = "badge err";
         statusEl.textContent = "Load failed";
+        fetchWsrvErrorReason(previewUrl).then((reason) => {
+          if (!reason || imgEl.dataset.pendingSrc !== previewUrl) return;
+          placeholder.textContent = reason;
+          statusEl.title = reason;
+        });
       };
 
       imgEl.dataset.pendingSrc = previewUrl;
@@ -1421,9 +1551,15 @@
       const opts = addWsrvPanel.getOpts();
       return parseAddModalUrls().map((rawUrl) => {
         const parsed = parseWsrvUrl(rawUrl);
-        const orig = parsed.sourceUrl || rawUrl;
+        const baseOrig = parsed.sourceUrl || rawUrl;
+        const unwrapped = opts.enabled ? unwrapProxyImageUrl(baseOrig) : { url: baseOrig, unwrappedFrom: null };
+        const orig = unwrapped.url;
         const finalUrl = opts.enabled ? buildWsrvUrl(orig, opts) : rawUrl;
-        return { originalUrl: orig, cachedUrl: finalUrl };
+        return {
+          originalUrl: orig,
+          cachedUrl: finalUrl,
+          unwrappedFrom: unwrapped.unwrappedFrom,
+        };
       });
     }
 
@@ -1448,11 +1584,13 @@
 
       const sec = document.getElementById("addPreviewSection");
       const grid = document.getElementById("addPreviewGrid");
+      const unwrapNote = document.getElementById("addUnwrapNote");
       const outBox = document.getElementById("addOutputUrlPreview");
 
       if (!entries.length) {
         sec.style.display = "none";
         grid.innerHTML = "";
+        unwrapNote.style.display = "none";
         outBox.style.display = "none";
         return;
       }
@@ -1472,6 +1610,9 @@
       `).join("");
 
       grid.querySelectorAll(".add-preview-card").forEach((card) => {
+        const idx = Number(card.dataset.idx);
+        const entry = entries[idx];
+        const thumb = card.querySelector(".add-preview-thumb");
         const img = card.querySelector("img");
         const dim = card.querySelector('[data-role="dim"]');
         img.onload = () => {
@@ -1482,8 +1623,27 @@
           dim.className = "badge err";
           dim.textContent = "Failed";
           img.style.display = "none";
+          if (entry) {
+            fetchWsrvErrorReason(entry.cachedUrl).then((reason) => {
+              if (!reason || !thumb.isConnected) return;
+              dim.title = reason;
+              const errEl = document.createElement("div");
+              errEl.className = "add-preview-err";
+              errEl.textContent = reason;
+              thumb.appendChild(errEl);
+            });
+          }
         };
       });
+
+      const unwrappedList = entries.filter((e) => e.unwrappedFrom);
+      if (unwrappedList.length > 0) {
+        const sources = [...new Set(unwrappedList.map((e) => e.unwrappedFrom))].join(", ");
+        unwrapNote.textContent = `Auto-unwrapped proxy CDN (${sources}) → origin URL so wsrv.nl can fetch it directly.`;
+        unwrapNote.style.display = "block";
+      } else {
+        unwrapNote.style.display = "none";
+      }
 
       outBox.style.display = "block";
       outBox.textContent = entries.map((e) => e.cachedUrl).join("\n");
