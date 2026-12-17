@@ -1,9 +1,10 @@
 # WidgetFM
 
-Real-time Discord profile widget that displays your **stats.fm** listening stats and top artists — with album art sourced from Lanyard, Spotify, and stats.fm (no Last.FM API key required).
+Real-time **Discord Custom Profile Widget** worker built with **Node.js 22+ & TypeScript** (zero `discord.js`, zero Pillow) — displaying your **stats.fm** listening stats, **Now Playing / Last Played** track with live **Last.fm / stats.fm** playcount, album art from **Lanyard & Spotify**, curated artist photos via **Turso / libSQL**, and a **Local Web Admin** UI.
 
 ![Node.js](https://img.shields.io/badge/node-22%2B-green)
 ![TypeScript](https://img.shields.io/badge/typescript-strict-blue)
+![Turso](https://img.shields.io/badge/database-Turso%20%2F%20libSQL-teal)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
 > [!WARNING]
@@ -26,13 +27,15 @@ Real-time Discord profile widget that displays your **stats.fm** listening stats
 
 ## Features
 
-- **Listening Stats widget** — Now Playing / Last Played track, scrobble count, play count subtitle (with 5-layer Spotify Track ID resolution), and six fully configurable stat slots (scrobbles, top artists/tracks/albums, hours/minutes listened, etc.)
-- **Top Artists widget** — Your top 5 artists across three time ranges (All Time / 6 Months / 30 Days), rotating every 25 seconds
-- **Album art priority chain** — Lanyard (Discord Rich Presence, 640×640) → Spotify API → stats.fm API v2 (automatic fallback per track)
-- **Dynamic artist images** — Last.FM photo gallery (fail-fast `3.5s` with `15m` circuit breaker on challenge/406) → parallel fallback to exact Spotify Artist ID + TheAudioDB; `bannermini` falls back to Lanyard/Spotify song cover art when an artist has no photos
-- **Turso / libSQL image database** — Artist pools and hash blacklists persist in Turso (`@libsql/client`), with `file:./dev.db` for zero-config local development; successful pools never expire (`IMAGE_CACHE_TTL_DAYS = 0`), empty pools retry every 10 hours
-- **Configurable stat slots** — All six stat display slots are configurable from `src/config.ts` without touching any other code
-- **24/7 deployment** — Ships with a `node:22-slim` `Dockerfile` and a guide for [Fly.io](https://fly.io) (`iad` region)
+- **Listening Stats widget** — `Now Playing` / `Last Played` track, scrobble count, real-time play count subtitle (`npcount`), album artwork (`bannerwidgettop`), dynamic artist photo (`bannermini`), and six fully configurable stat slots (`lsstat1..6`, `lslabel1..6`) plus mini stat (`lsmini`).
+- **Smart `Last Played` & paused-track retention** — Retains exact live Lanyard/Spotify artwork and artist order on pause/stop, ignores older completed `stats.fm /streams/recent` tracks when `/streams/current` expires during a long pause (e.g. paused at `3:41/3:43`), and detects paused Spotify tracks on cold start (`>= 30s` progress).
+- **Real-time track play count (`npcount`)** — Primary **Last.fm `track.getInfo`** with multi-key automatic failover (`LASTFM_API_KEYS`) and collab artist handling (prioritizing Spotify/Lanyard artist order), automatically falling back to **stats.fm** 5-layer Spotify Track ID resolution. Refreshes on track change, on-repeat (`Lanyard timestamps.start`), and every 60 seconds during both `Now Playing` and `Last Played`.
+- **Top Artists widget** — Your top 5 artists across three time ranges (**All Time → 6 Months → 30 Days**), rotating automatically every 25 seconds independently from the Listening Stats loop.
+- **Album art & metadata priority chain** — Lanyard (Discord Rich Presence, 640×640) → Spotify OAuth (`currently-playing` / `recently-played` / `GET /v1/tracks/{id}` / search) → stats.fm API v2.
+- **Dynamic artist images & two-pass health verification** — Last.fm photo gallery (fail-fast `3.5s`, `15m` circuit breaker on challenge/406) → parallel fallback to exact Spotify Artist/Track ID + TheAudioDB exact match (no homonym mismatches). Two-pass `pickWorkingUrl` verifies `200 image/*` (warming `wsrv.nl` via `GET`) before sending to Discord, falls back to native `300×300` square Last.fm `avatar300s` if all `wsrv.nl` candidates fail, and uses Lanyard/Spotify song cover art when an artist has no photos.
+- **Turso / libSQL image database** — Artist pools, `track_id_map`, and global 32-char MD5 hash blacklists persist in Turso (`@libsql/client`), with zero-config `file:./dev.db` locally. Successful pools never expire (`IMAGE_CACHE_TTL_DAYS = 0`), empty pools retry every 10 hours, and a 5-minute in-memory TTL picks up Web Admin edits live without restarting.
+- **Local Web Admin (`npm run admin`)** — Zero-dependency local dark UI synced directly to your DB/Turso: interactive `wsrv.nl` resize/crop builder with live preview in both **Edit URL** and **Add Manual** modals, automatic proxy CDN unwrap (`i0..i3.wp.com`, `/_next/image`, `/cdn-cgi/image`, Substack), inline `wsrv.nl` error diagnostics, MD5 hash blacklisting, 404 checker, and on-demand pool re-fetch.
+- **Lightweight raw REST PATCHer & 24/7 hosting** — Uses native Node.js 22 `fetch` (zero `discord.js`, zero Pillow) with per-widget serialization, trailing-edge coalescing, full-field fingerprint diffing, and `Retry-After + 0.5s` 429 cooldown. Ships with a ~105 MB `node:22-slim` `Dockerfile` and Fly.io guide (`iad`, 1 machine `256 MB`).
 
 ---
 
@@ -43,7 +46,8 @@ Real-time Discord profile widget that displays your **stats.fm** listening stats
 - A [stats.fm](https://stats.fm) account with public stats/streams (no API key required)
 - Two Discord Applications (one per widget)
 - *(Optional)* A [Turso](https://turso.tech) free-tier database for 24/7 cloud deployment (local dev uses `file:./dev.db` automatically)
-- *(Optional)* A [Spotify](https://developer.spotify.com/dashboard) app — for currently-playing verification, exact artist photo fallback, and album art fallback
+- *(Optional)* A [Spotify](https://developer.spotify.com/dashboard) app — for live/paused playback verification, exact artist photo fallback, and album art fallback
+- *(Optional)* A [Last.fm](https://www.last.fm/api/account/create) account & API key(s) — for instant real-time track playcount (`npcount`) with multi-key failover (automatically falls back to stats.fm if omitted)
 - *(Optional)* A [Fly.io](https://fly.io) account for 24/7 hosting
 
 ---
@@ -66,7 +70,7 @@ This script uses [Lanyard](https://github.com/phineas/lanyard) as the primary al
 
 > Alternatively, you can self-host your own Lanyard instance — see [github.com/phineas/lanyard](https://github.com/phineas/lanyard) for instructions.
 
-If your account is not monitored by Lanyard, the script automatically falls back to Spotify → Last.FM for album art. Everything else still works normally.
+If your account is not monitored by Lanyard, the script automatically falls back to Spotify → stats.fm for album art. Everything else still works normally.
 
 ---
 
@@ -99,6 +103,18 @@ npm start
 ```
 
 On Windows you can also double-click `run.bat`.
+
+### Available NPM Scripts
+
+| Script | Description |
+|---|---|
+| `npm run typecheck` | Type-check TypeScript (`tsc --noEmit`) |
+| `npm run build` | Compile `src/` → `dist/` |
+| `npm start` | Run the compiled production worker (`node dist/index.js`) |
+| `npm run dev` | Run directly from TypeScript source via `tsx` |
+| `npm run seed` | Idempotently seed `image_cache.json` into SQLite/Turso |
+| `npm run spotify-auth` | One-time OAuth flow to obtain `SPOTIFY_REFRESH_TOKEN` |
+| `npm run admin` | Launch Local Web Admin UI (`http://127.0.0.1:3000`) |
 
 ---
 
@@ -306,8 +322,20 @@ npm run admin -- --host 0.0.0.0 --port 3000
 ```
 
 - Connects directly to the database configured in `.env` (`file:./dev.db` or your Turso cloud DB). Any changes written to Turso are picked up automatically by the Fly.io worker within **≤ 5 minutes** (no restart or redeploy needed).
-- Features: search & filter artists (`All`, `Empty`, `Direct LFM`, `Blacklist`), view thumbnails, paste manual URLs (with optional `wsrv.nl` square crop), blacklist bad Last.fm photos by MD5 hash (so re-scraping never re-adds them), edit/convert direct Last.fm URLs to `wsrv.nl`, check dead 404 URLs, and re-fetch pools on demand.
+- Features:
+  - Search & filter artists (`All`, `Empty`, `Direct LFM`, `Blacklist`), view thumbnails, check dead 404 URLs, and re-fetch pools on demand.
+  - **Edit URL** and **Add Artist / Image(s)** modals with a full interactive **wsrv.nl** builder (size presets & custom `W×H`, `fit`, `a` smart crop & focal `fpx`/`fpy` sliders, `cbg`, `output`, `q`, rotate/flip/filters) and non-destructive live preview.
+  - **Automatic proxy CDN unwrap** for domains blocked by `wsrv.nl` policy (WordPress Jetpack Photon `i0..i3.wp.com`, Next.js `/_next/image`, Cloudflare `/cdn-cgi/image`, Substack CDN) plus inline `wsrv.nl` error diagnostics when a preview fails.
+  - Blacklist bad Last.fm photos globally by 32-char MD5 hash (so re-scraping never re-adds them), restore blacklisted entries, or convert direct Last.fm URLs to `wsrv.nl`.
 - **Security:** `admin/` is excluded from the Docker image and refuses to bind to any non-loopback host (`0.0.0.0` / LAN IP) unless `ADMIN_TOKEN` is set in `.env`.
+
+---
+
+## Project Documentation & Legacy Archive
+
+- Architecture & data-flow reference: [`docs/PROJECT.md`](docs/PROJECT.md)
+- Detailed engineering changelog: [`docs/CHANGELOG_WORK.md`](docs/CHANGELOG_WORK.md)
+- **Legacy Python v1:** The original Python implementation (`upstats.py`, `imgfixer.py`, etc.) is archived in the [`legacy-python`](https://github.com/RizukiRetz/widgetfm/tree/legacy-python) branch.
 
 ---
 

@@ -67,7 +67,7 @@ flyctl secrets list -a widgetfm-rizuki
 
 ## Step 3 — Deploy to Region `iad` & Clean Up Any Old `sin` Machine
 
-> ⚠️ **Stop your local instance (`npm start` / `python upstats.py`) before deploying** so two instances never PATCH Discord simultaneously.
+> ⚠️ **Stop your local instance (`npm start` / `npm run dev`) before deploying** so two instances never PATCH Discord simultaneously.
 
 1. Check existing machines:
    ```powershell
@@ -103,4 +103,4 @@ flyctl secrets list -a widgetfm-rizuki
 | `flyctl secrets list -a widgetfm-rizuki` | List secret names |
 | `flyctl scale count 0 -a widgetfm-rizuki` | Stop server (e.g. before running locally) |
 | `flyctl scale count 1 --region iad -a widgetfm-rizuki` | Ensure 1 machine runs in `iad` |
-| `flyctl deploy -a widgetfm-rizuki` | Re-deploy after code changes |
+| `flyctl deploy --ha=false -a widgetfm-rizuki` | Re-deploy after code changes (strictly 1 machine) |

@@ -35,8 +35,8 @@ description: Mandatory engineering rules, privacy boundaries, architectural inva
 
 ## 2. Git, Branching & Cutover Guardrails
 
-1. **Kerjakan semua pengembangan TypeScript di branch `typescript`** sampai pemilik repo secara eksplisit mengonfirmasi cutover.
-2. **JANGAN PERNAH merge ke `master`, force-push, atau menghapus file Python legacy (`*.py`, `requirements.txt`)** tanpa perintah eksplisit dari pemilik repo.
+1. **Branch utama produksi TypeScript adalah `master`** (cutover dari `typescript` sudah selesai; kode Python v1 lama diarsipkan di branch `legacy-python`).
+2. **JANGAN PERNAH force-push ke `master` atau menghapus branch arsip `legacy-python`** tanpa perintah eksplisit dari pemilik repo.
 3. **JANGAN membuat/mengubah file di luar workspace `E:\Bot\widgetfm`** kecuali file scratch sementara di direktori scratch agent atau diminta secara eksplisit.
 4. **Selalu jalankan verifikasi (`npm run build` / `npm run typecheck` + tes relevan)** sebelum commit & push.
 
@@ -74,10 +74,10 @@ description: Mandatory engineering rules, privacy boundaries, architectural inva
    - Pool kosong / gagal otomatis retry tiap **10 jam** (`EMPTY_POOL_RETRY_MS = 10h`).
    - Cache in-memory ber-TTL **5 menit** (`IMAGE_CACHE_MEM_TTL_MS`) agar edit dari Web Admin di Turso langsung aktif di Fly.io tanpa restart.
    - Blacklist foto Last.fm wajib berdasarkan **32-char MD5 hash** di tabel `blacklisted_hashes` agar re-scrape tidak pernah memasukkan ulang foto yang sudah diblacklist.
-   - Pemilihan gambar (`pickWorkingUrl`) **WAJIB** memverifikasi `200 image/*` sebelum dikirim ke Discord; jika `wsrv.nl` gagal (`404`/`503`), unwrap ke URL direct aslinya atau pindah ke kandidat pool lain; jika semua gagal baru jatuh ke fallback cover art.
-6. **`bannermini` & `bannerwidgettop` Priority (`src/loops/listeningStats.ts`)**:
+   - Pemilihan gambar (`pickWorkingUrl`) **WAJIB** memverifikasi `200 image/*` dalam 2 fase (Pass 1: utamakan URL pool asli / `wsrv.nl` persegi via `GET` + cancel body timeout `5.5s` dengan paralel race jika kandidat #1 gagal; Pass 2: hanya jika semua kandidat Pass 1 gagal, fallback ke URL direct persegi aman seperti Last.fm `avatar300s` `300×300`, tidak pernah raw `770x0` horizontal atau fanart 16:9; Pass 3: jatuh ke fallback cover art).
+6. **`bannermini`, `bannerwidgettop` & `Last Played` Priority (`src/loops/listeningStats.ts`)**:
    - `bannermini` fallback saat artis tidak punya foto **WAJIB** memakai cover art langsung dari **Lanyard / Spotify** (bukan dari stats.fm).
-   - Transisi `Now Playing → Last Played` **WAJIB** mempertahankan metadata & cover art live terakhir (`lastLiveTrack`) dan menggunakan `GET /v1/tracks/{id}` (`getTrackById`) pada cold start sebelum jatuh ke search berbasis nama.
+   - Transisi `Now Playing → Last Played` **WAJIB** mempertahankan metadata & cover art live terakhir (`lastLiveTrack`) serta tetap menahan lagu yang sedang di-pause saat `stats.fm /streams/current` expired dan jatuh ke `/streams/recent` yang `endTimeMs`-nya lebih tua daripada `lastLiveTrack.seenAtMs`, plus mendeteksi lagu paused di Spotify pada cold start (`progressMs >= 30s`) dan memakai `GET /v1/tracks/{id}` (`getTrackById`) sebelum jatuh ke search berbasis nama.
 7. **Track Playcount (`npcount`) Priority (`src/sources/lastfm.ts`, `src/loops/listeningStats.ts`)**:
    - **Primary:** Last.fm `track.getInfo` (`userplaycount`) dengan **multi-key automatic failover** (`LASTFM_API_KEYS`: key #1 → key #2 → dst., cooldown 6 jam untuk key invalid/expired `error 10/26/4`, cooldown 2 menit untuk rate-limit `error 29/429`).
    - **Primary Artist Order:** Spotify / Lanyard **SELALU** diutamakan di atas stats.fm (karena stats.fm kadang membalik urutan artis collab, mis. `Chris James, dee holt` vs `dee holt, Chris James`). Untuk collab yang mengembalikan `0` play di artis #1, wajib cek artis kandidat lainnya.

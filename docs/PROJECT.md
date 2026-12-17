@@ -58,8 +58,8 @@ E:\Bot\widgetfm\
 ├── README.md                   # Dokumentasi publik repo
 ├── deploy_flyioEN.md           # Panduan deploy Fly.io (EN)
 ├── deploy_flyioID.md           # Panduan deploy Fly.io (ID)
-├── image_cache.json            # Arsip seed awal pool gambar artis (946 raw keys → 925 unique)
-└── *.py / requirements.txt     # File Python legacy (masih dipertahankan di branch sebelum cutover)
+└── image_cache.json            # Arsip seed awal pool gambar artis (946 raw keys → 925 unique)
+                                # (Kode Python v1 lama diarsipkan di branch `legacy-python`)
 ```
 
 ---
@@ -72,8 +72,8 @@ E:\Bot\widgetfm\
    - **Priority 2:** Spotify `/me/player/currently-playing` (OAuth).
    - **Basis:** stats.fm `/streams/current` & `/streams/recent`.
 2. **Transisi `Now Playing → Last Played`:**
-   - **Layer 1 (`lastLiveTrack`):** Mempertahankan metadata & cover art live terakhir jika judul/Spotify ID masih cocok dengan `sf` (mencegah artwork berubah atau urutan artis terbalik).
-   - **Layer 2:** Spotify `/me/player/recently-played`.
+   - **Layer 1 (`lastLiveTrack` + `endTimeMs`):** Mempertahankan metadata & cover art live terakhir jika cocok dengan `sf`, **atau** jika `stats.fm /streams/current` expired selama pause panjang lalu jatuh ke `/streams/recent` yang `endTimeMs`-nya lebih tua daripada `lastLiveTrack.seenAtMs` (mencegah widget mundur ke lagu sebelumnya saat lagu di-pause sebelum detik terakhir). Otomatis dilepas ketika ada stream selesai lebih baru (`artKey` mencakup `endTimeMs`).
+   - **Layer 2 (`getCurrentlyPlaying` paused + `getRecentlyPlayed`):** Pada cold start, memeriksa lagu yang sedang di-pause di Spotify (`progressMs >= 30s`) sebelum jatuh ke `/me/player/recently-played`.
    - **Layer 3 (`getTrackById`):** Spotify `GET /v1/tracks/{sf.spotifyId}` untuk cold start (mengembalikan urutan artis asli Spotify dan cover album yang eksak, bukan versi single).
    - **Layer 4:** Spotify Search (`searchTrackAlbumArt`) → terakhir stats.fm `bannerUrl`.
 
@@ -94,10 +94,11 @@ E:\Bot\widgetfm\
 2. **Background fetch (`fetchAndStorePool`, E6 — tidak pernah memblokir Discord PATCH):**
    - Primary: Last.fm `/+images` (fail-fast `3.5s`, 0 retry, circuit breaker `15m` pada Client Challenge / HTTP 406; tanpa bypass anti-bot).
    - Parallel fallback (`2.5s`): Spotify exact Artist ID / Track ID (`getArtistImageById` / `getArtistImageByTrackId`) / exact-name match + TheAudioDB exact-name match. (Deezer dihapus permanen karena salah artis homonim.)
-3. **Health Verification (`pickWorkingUrl`):**
-   - Sebelum mengirim URL ke Discord, cek cepat `HEAD` (`2.5s`, hasil di-cache 60m OK / 15m bad) untuk memastikan respons `200 image/*`.
-   - Jika URL `wsrv.nl` gagal (mis. `404` akibat Fastly `503`), otomatis unwrap ke URL direct upstream (`https://lastfm.freetls.fastly.net/...`) atau coba kandidat pool lain.
-   - Jika pool kosong atau semua kandidat gagal → `bannermini` jatuh ke cover art **Lanyard/Spotify** (tidak pernah stats.fm).
+3. **Health Verification Two-Pass (`pickWorkingUrl`):**
+   - Sebelum mengirim URL ke Discord, cek `isImageUrlHealthy` (`GET` + cancel body timeout `5.5s` untuk `wsrv.nl`/Fastly agar tidak hang pada `HEAD` cold cache, `HEAD` `4s` untuk lainnya; cache `60m` OK / `15m` 4xx / `2m` timeout sementara).
+   - **Pass 1:** Utamakan URL pool asli (`wsrv.nl` persegi) — cek kandidat #1 dulu, jika gagal race hingga 4 kandidat lain secara paralel.
+   - **Pass 2:** Hanya jika semua kandidat Pass 1 gagal, fallback ke URL direct persegi aman (Last.fm `770x0` → native `300×300` `avatar300s`, blokir raw fanart 16:9 AudioDB).
+   - **Pass 3:** Jika pool kosong atau semua kandidat gagal → `bannermini` jatuh ke cover art **Lanyard/Spotify** (tidak pernah stats.fm).
 
 ---
 

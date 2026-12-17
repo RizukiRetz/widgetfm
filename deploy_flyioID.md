@@ -67,7 +67,7 @@ flyctl secrets list -a widgetfm-rizuki
 
 ## Langkah 3 — Deploy ke Region `iad` & Hapus Machine Lama di `sin` (Jika Ada)
 
-> ⚠️ **Matikan instance lokal (`npm start` / `python upstats.py`) sebelum deploy** agar tidak terjadi double-PATCH ke Discord.
+> ⚠️ **Matikan instance lokal (`npm start` / `npm run dev`) sebelum deploy** agar tidak terjadi double-PATCH ke Discord.
 
 1. Cek machine yang ada saat ini:
    ```powershell
@@ -103,4 +103,4 @@ flyctl secrets list -a widgetfm-rizuki
 | `flyctl secrets list -a widgetfm-rizuki` | Lihat nama secrets (nilai tersembunyi) |
 | `flyctl scale count 0 -a widgetfm-rizuki` | Stop server (sebelum run lokal) |
 | `flyctl scale count 1 --region iad -a widgetfm-rizuki` | Pastikan 1 machine berjalan di `iad` |
-| `flyctl deploy -a widgetfm-rizuki` | Re-deploy setelah ada perubahan kode |
+| `flyctl deploy --ha=false -a widgetfm-rizuki` | Re-deploy setelah ada perubahan kode (murni 1 machine) |
