@@ -110,6 +110,7 @@ E:\Bot\widgetfm\
 | `artist_fetch_state` | Mencatat artis dengan pool kosong/gagal | Mengatur backoff retry 10 jam (`next_retry_at`), `attempt_count`, `last_error` |
 | `blacklisted_hashes` | Daftar global 32-char MD5 hash Last.fm yang diblokir | Dicek sebelum setiap insert & lookup agar foto salah tidak pernah muncul lagi |
 | `track_id_map` | Pemetaan persisten `spotify_track_id → statsfm_track_id` | Membantu fallback playcount stats.fm pada lagu baru / placeholder |
+| `widget_overrides` | Sinkronisasi pin manual `bannermini` antara Local Web Admin & Fly.io | 0–1 baris (`key = 'bannermini'`), dikunci ke `locked_track_key` selama lagu sama (termasuk repeat & `Last Played`) dan otomatis hapus saat ganti lagu |
 
 ---
 

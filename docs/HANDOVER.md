@@ -1,6 +1,6 @@
 # WidgetFM — Handover Guide untuk New Conversation (`docs/HANDOVER.md`)
 
-> Terakhir diperbarui: **2026-12-18** | Branch aktif: **`master`** (cutover TypeScript v2 selesai) | Arsip Python v1: branch **`legacy-python`**
+> Terakhir diperbarui: **2027-01-01** | Branch aktif: **`master`** (cutover TypeScript v2 selesai) | Arsip Python v1: branch **`legacy-python`**
 
 ---
 
@@ -9,10 +9,10 @@
 | Komponen | Status | Detail |
 |---|---|---|
 | **Repo lokal & remote** | 🟢 Cutover Selesai (`master`) | Branch utama **`master`** kini menjalankan **WidgetFM v2 TypeScript** sepenuhnya (sinkron dengan `origin/master`). 8 file Python v1 (`*.py`, `requirements.txt`) sudah dihapus dari `master` dan diarsipkan di branch **`legacy-python`** (`09a4fa2`). Branch lama `typescript` sudah dihapus. |
-| **Fly.io App** | 🟢 Running 24/7 | App: `widgetfm-rizuki`, **murni 1 machine** (`83ddde7c4442d8`, `wispy-cloud-3934`), region **`iad`**, `shared-cpu-1x:256MB`, stabil >1 minggu di produksi (image terbaru dari commit `12d70fc`). |
-| **Turso Cloud DB** | 🟢 Active | Database **`widgetfm`** (`~642+` artis, `~9.966+` URL gambar aktif, `track_id_map`, `blacklisted_hashes`). Terhubung dari Fly.io dan juga dari `.env` lokal pemilik. |
+| **Fly.io App** | 🟢 Running 24/7 | App: `widgetfm-rizuki`, **murni 1 machine** (`83ddde7c4442d8`, `wispy-cloud-3934`), region **`iad`**, `shared-cpu-1x:256MB`, image terbaru dari commit `0540dfa`. |
+| **Turso Cloud DB** | 🟢 Active | Database **`widgetfm`** (`artist_images`, `artist_fetch_state`, `blacklisted_hashes`, `track_id_map`, `widget_overrides`). Terhubung dari Fly.io dan juga dari `.env` lokal pemilik. |
 | **Last.fm Playcount** | 🟢 Active (2-Key Failover) | `LAST_FM_USERNAME` & `LASTFM_API_KEYS` (2 key aktif) terpasang di Fly.io secrets. Primary `npcount` dari Last.fm, otomatis failover key #1 → key #2, lalu fallback ke stats.fm bila semua key gagal. |
-| **Local Web Admin** | 🟢 Ready | `npm run admin` (`127.0.0.1:3000`, atau `--host 0.0.0.0` dengan `ADMIN_TOKEN`), dilengkapi modal **Edit URL** & **Add Manual** dengan builder **wsrv.nl** interaktif + live preview + auto-unwrap proxy CDN (`i0..i3.wp.com`, `/_next/image`, `/cdn-cgi/image`, Substack) + diagnosa error `wsrv.nl`. |
+| **Local Web Admin** | 🟢 Ready | `npm run admin` (`127.0.0.1:3000`, atau `--host 0.0.0.0` dengan `ADMIN_TOKEN`), dilengkapi manual **`Patch Mini`** pin ke Discord via Turso (~5s), modal **Edit URL** (`Save & Patch Mini`) & **Add Manual** dengan builder **wsrv.nl** interaktif + auto-unwrap proxy CDN + diagnosa error `wsrv.nl`. |
 
 ---
 
