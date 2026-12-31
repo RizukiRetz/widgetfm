@@ -6,10 +6,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TURSO_DATABASE_URL } from "../src/config.js";
 import {
+  clearBannerMiniOverride,
   extractLastFmHash,
+  getBannerMiniOverride,
   getDb,
   initDb,
   normalizeArtistKey,
+  setBannerMiniOverride,
 } from "../src/db.js";
 import { fetchWithTimeout } from "../src/http.js";
 import {
@@ -181,6 +184,9 @@ function toWsrvSquare(rawUrl: string): string {
   return `https://wsrv.nl/?url=${encodedSrc}&w=300&h=300&fit=cover&a=entropy&output=jpg&q=80`;
 }
 
+const PREFER_GET_STATUS_RE =
+  /^https?:\/\/(?:wsrv\.nl|images\.weserv\.nl|(?:lastfm|lastfm-img)\.freetls\.fastly\.net)\//i;
+
 async function checkUrlStatus(url: string): Promise<{
   ok: boolean;
   status: number;
@@ -188,16 +194,25 @@ async function checkUrlStatus(url: string): Promise<{
   error?: string;
 }> {
   try {
-    let res = await fetchWithTimeout(url, { method: "HEAD" }, 6_000);
-    // Some CDNs disallow HEAD (405/403) — fall back to GET header check
-    if (res.status === 405 || res.status === 403) {
-      res = await fetchWithTimeout(url, { method: "GET" }, 6_000);
+    const preferGet = PREFER_GET_STATUS_RE.test(url);
+    let res = await fetchWithTimeout(
+      url,
+      { method: preferGet ? "GET" : "HEAD" },
+      6_500
+    );
+    if (preferGet) {
+      res.body?.cancel().catch(() => {});
+    } else if (res.status === 405 || res.status === 403) {
+      res = await fetchWithTimeout(url, { method: "GET" }, 6_500);
       res.body?.cancel().catch(() => {});
     }
+    const contentType = res.headers.get("content-type") ?? "";
+    const isImage = contentType.toLowerCase().startsWith("image/");
     return {
-      ok: res.status >= 200 && res.status < 300,
+      ok: res.status >= 200 && res.status < 300 && isImage,
       status: res.status,
-      contentType: res.headers.get("content-type") ?? "",
+      contentType,
+      ...(res.ok && !isImage ? { error: `non-image (${contentType || "unknown"})` } : {}),
     };
   } catch (err) {
     return {
@@ -745,6 +760,62 @@ async function handleRequest(
 
       const deadCount = results.filter((r) => !r.ok).length;
       sendJson(res, 200, { ok: true, total: results.length, deadCount, results });
+      return;
+    }
+
+    // GET /api/bannermini/status — read active/pending manual bannermini override
+    if (method === "GET" && pathname === "/api/bannermini/status") {
+      const override = await getBannerMiniOverride();
+      sendJson(res, 200, { override });
+      return;
+    }
+
+    // POST /api/bannermini/patch — pin an artist image as manual bannermini override
+    // Worker picks it up within ~5s, locks it to the current song (Now Playing / repeat / Last Played),
+    // and automatically expires it when the song changes.
+    if (method === "POST" && pathname === "/api/bannermini/patch") {
+      const body = await readJsonBody(req);
+      let artistKey = normalizeArtistKey(String(body.artistKey ?? body.artistName ?? ""));
+      let targetUrl = String(body.url ?? "").trim();
+
+      const id = Number(body.id);
+      if (Number.isFinite(id) && id > 0) {
+        const rowRes = await db.execute({
+          sql: `SELECT artist_key, cached_url, original_url FROM artist_images WHERE id = ? LIMIT 1`,
+          args: [id],
+        });
+        const row = rowRes.rows[0];
+        if (!row) {
+          sendJson(res, 404, { error: "Image not found" });
+          return;
+        }
+        artistKey = String(row.artist_key);
+        targetUrl = String(row.cached_url || row.original_url || "").trim();
+      }
+
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        sendJson(res, 400, { error: "Valid http(s) image url or image id is required" });
+        return;
+      }
+
+      const check = await checkUrlStatus(targetUrl);
+      if (!check.ok) {
+        const detail = check.error || `HTTP ${check.status}`;
+        sendJson(res, 400, {
+          error: `Image URL failed health check (${detail}) — not patched`,
+        });
+        return;
+      }
+
+      const override = await setBannerMiniOverride(artistKey || "manual", targetUrl);
+      sendJson(res, 200, { ok: true, override });
+      return;
+    }
+
+    // POST /api/bannermini/clear — clear manual bannermini override (return to auto pool)
+    if (method === "POST" && pathname === "/api/bannermini/clear") {
+      await clearBannerMiniOverride();
+      sendJson(res, 200, { ok: true });
       return;
     }
 

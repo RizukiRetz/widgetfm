@@ -594,6 +594,61 @@
       border-radius: 6px;
       padding: 5px 8px;
     }
+    .override-bar {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 18px;
+      background: rgba(88, 101, 242, 0.13);
+      border-bottom: 1px solid rgba(88, 101, 242, 0.4);
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .override-bar.show { display: flex; }
+    .override-thumb {
+      width: 38px;
+      height: 38px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .override-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+    .override-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-weight: 600;
+    }
+    .override-sub {
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .img-card.pinned {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(88, 101, 242, 0.45);
+    }
+    button.patch-btn {
+      background: rgba(88, 101, 242, 0.18);
+      border-color: rgba(88, 101, 242, 0.55);
+      color: #c5ceff;
+    }
+    button.patch-btn:hover {
+      background: rgba(88, 101, 242, 0.32);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
   </style>
 </head>
 <body>
@@ -601,6 +656,7 @@
     <h1>WidgetFM Admin <span id="dbBadge" class="badge">Loading…</span></h1>
     <div id="statsBar" class="stats-bar"></div>
   </header>
+  <div id="overrideBar" class="override-bar"></div>
 
   <div class="layout">
     <aside class="sidebar">
@@ -662,6 +718,7 @@
       <div class="modal-footer">
         <button type="button" id="editUrlResetBtn" style="margin-right:auto;">Reset</button>
         <button type="button" data-close-modal="editUrlModal">Cancel</button>
+        <button type="button" id="editUrlSavePatchBtn" class="patch-btn">Save &amp; Patch Mini</button>
         <button type="button" id="editUrlSaveBtn" class="primary">Save URL</button>
       </div>
     </div>
@@ -719,6 +776,8 @@
       selectedKey: null,
       currentArtist: null,
       deadStatus: new Map(),
+      bannerMiniOverride: null,
+      overridePollTimer: null,
       editModal: {
         id: null,
         originalUrl: "",
@@ -1501,7 +1560,7 @@
       loadEditUrlIntoModal(state.editModal.originalUrl);
     });
 
-    async function saveEditUrlModal() {
+    async function saveEditUrlModal(alsoPatchMini = false) {
       const id = state.editModal.id;
       const raw = document.getElementById("editUrlTextarea").value.trim();
       if (!/^https?:\/\//i.test(raw)) {
@@ -1510,29 +1569,47 @@
       }
 
       const saveBtn = document.getElementById("editUrlSaveBtn");
+      const patchBtn = document.getElementById("editUrlSavePatchBtn");
       saveBtn.disabled = true;
-      saveBtn.textContent = "Saving…";
+      patchBtn.disabled = true;
+      saveBtn.textContent = alsoPatchMini ? "Save URL" : "Saving…";
+      patchBtn.textContent = alsoPatchMini ? "Saving & Patching…" : "Save & Patch Mini";
       try {
         await api("/api/images/update-url", {
           method: "POST",
           body: JSON.stringify({ id, url: raw, wrapWsrv: false }),
         });
-        closeModal("editUrlModal");
-        toast("Image URL updated");
+        if (alsoPatchMini) {
+          const pr = await api("/api/bannermini/patch", {
+            method: "POST",
+            body: JSON.stringify({ id }),
+          });
+          state.bannerMiniOverride = pr.override;
+          renderOverrideBar();
+          startOverrideStatusPoll(pr.override.updatedAt);
+          closeModal("editUrlModal");
+          toast("URL saved & Bannermini patch queued (~5s)!");
+        } else {
+          closeModal("editUrlModal");
+          toast("Image URL updated");
+        }
         await Promise.all([loadStats(), selectArtist(state.selectedKey)]);
       } catch (e) {
         toast(`Error: ${e.message}`);
       } finally {
         saveBtn.disabled = false;
+        patchBtn.disabled = false;
         saveBtn.textContent = "Save URL";
+        patchBtn.textContent = "Save & Patch Mini";
       }
     }
 
-    document.getElementById("editUrlSaveBtn").addEventListener("click", saveEditUrlModal);
+    document.getElementById("editUrlSaveBtn").addEventListener("click", () => saveEditUrlModal(false));
+    document.getElementById("editUrlSavePatchBtn").addEventListener("click", () => saveEditUrlModal(true));
     document.getElementById("editUrlTextarea").addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
-        saveEditUrlModal();
+        saveEditUrlModal(false);
       }
     });
 
@@ -1836,10 +1913,15 @@
                   ? `<span class="badge ok">HTTP ${dead.status}</span>`
                   : `<span class="badge err">DEAD (${dead.status || dead.error})</span>`)
               : "";
+            const isPinned = Boolean(
+              state.bannerMiniOverride &&
+              state.bannerMiniOverride.imageUrl === img.cachedUrl
+            );
             const cls = [
               "img-card",
               img.isBlacklisted ? "blacklisted" : "",
               dead && !dead.ok ? "dead" : "",
+              isPinned ? "pinned" : "",
             ].join(" ");
             return `
               <div class="${cls}" data-id="${img.id}">
@@ -1851,6 +1933,7 @@
                 <div class="img-info">
                   <div style="display:flex;gap:4px;flex-wrap:wrap;">
                     <span class="badge">${esc(img.source)}</span>
+                    ${isPinned ? `<span class="badge ok">${state.bannerMiniOverride?.appliedAt ? "Pinned Mini ✓" : "Pending Mini…"}</span>` : ""}
                     ${isDirectLfm ? `<span class="badge warn">direct LFM</span>` : ""}
                     ${img.isBlacklisted ? `<span class="badge err">blacklisted</span>` : ""}
                     ${deadBadge}
@@ -1858,6 +1941,10 @@
                   ${img.lastfmHash ? `<div class="muted" style="font-size:11px;">hash: ${esc(img.lastfmHash.slice(0, 12))}…</div>` : ""}
                   <div class="img-url" title="${esc(img.cachedUrl)}">${esc(img.cachedUrl)}</div>
                   <div class="img-actions">
+                    ${!img.isBlacklisted
+                      ? `<button class="patch-btn" onclick="patchBannerMini(${img.id}, this)">${isPinned ? "Re-patch Mini" : "Patch Mini"}</button>`
+                      : ""
+                    }
                     ${img.isBlacklisted
                       ? `<button class="success" onclick="unblacklistImg(${img.id})">Restore</button>`
                       : `<button class="danger" onclick="blacklistImg(${img.id}, ${img.lastfmHash ? "false" : "true"})">${img.lastfmHash ? "Blacklist Hash" : "Delete"}</button>`
@@ -2005,7 +2092,131 @@
       searchTimer = setTimeout(loadList, 180);
     });
 
-    loadStats().then(loadList).catch((e) => toast(`Init error: ${e.message}`));
+    // ── Manual Bannermini Override Controls ──────────────────────────────────
+    function renderOverrideBar() {
+      const bar = document.getElementById("overrideBar");
+      const ov = state.bannerMiniOverride;
+      if (!ov || !ov.imageUrl) {
+        bar.classList.remove("show");
+        bar.innerHTML = "";
+        return;
+      }
+
+      const isApplied = Boolean(ov.appliedAt);
+      const statusBadge = isApplied
+        ? `<span class="badge ok">✓ Live on Discord</span>`
+        : `<span class="badge warn">⏳ Pending (worker applies within ~5s)…</span>`;
+      const lockText = ov.lockedTrackLabel
+        ? `Locked to: <strong>${esc(ov.lockedTrackLabel)}</strong> (stays active on repeat &amp; Last Played until song changes)`
+        : `Waiting for worker to lock onto the active track…`;
+
+      bar.classList.add("show");
+      bar.innerHTML = `
+        <a href="${esc(ov.imageUrl)}" target="_blank" rel="noreferrer">
+          <img class="override-thumb" src="${esc(ov.imageUrl)}" alt="Pinned bannermini" />
+        </a>
+        <div class="override-info">
+          <div class="override-title">
+            <span>Manual Bannermini Pin</span>
+            ${statusBadge}
+          </div>
+          <div class="override-sub">${lockText}</div>
+        </div>
+        <div class="btn-row">
+          ${ov.artistKey && ov.artistKey !== "manual" ? `<button id="overrideOpenArtistBtn">Open Artist</button>` : ""}
+          <button onclick="loadBannerMiniStatus()">Refresh</button>
+          <button class="danger" onclick="clearBannerMiniPin(this)">Clear Pin</button>
+        </div>
+      `;
+      const openBtn = document.getElementById("overrideOpenArtistBtn");
+      if (openBtn) {
+        openBtn.addEventListener("click", () => selectArtist(ov.artistKey));
+      }
+    }
+
+    async function loadBannerMiniStatus() {
+      try {
+        const data = await api("/api/bannermini/status");
+        const prev = state.bannerMiniOverride;
+        state.bannerMiniOverride = data.override || null;
+        renderOverrideBar();
+        if (state.currentArtist && (prev?.imageUrl !== state.bannerMiniOverride?.imageUrl || prev?.appliedAt !== state.bannerMiniOverride?.appliedAt)) {
+          renderArtist(state.currentArtist);
+        }
+        return state.bannerMiniOverride;
+      } catch {
+        return state.bannerMiniOverride;
+      }
+    }
+
+    function startOverrideStatusPoll(targetUpdatedAt) {
+      clearInterval(state.overridePollTimer);
+      let tries = 0;
+      state.overridePollTimer = setInterval(async () => {
+        tries += 1;
+        const ov = await loadBannerMiniStatus();
+        if (!ov || ov.updatedAt !== targetUpdatedAt) {
+          clearInterval(state.overridePollTimer);
+          return;
+        }
+        if (ov.appliedAt) {
+          clearInterval(state.overridePollTimer);
+          toast(
+            ov.lockedTrackLabel
+              ? `✓ Bannermini live on Discord (${ov.lockedTrackLabel})`
+              : "✓ Bannermini live on Discord!"
+          );
+          return;
+        }
+        if (tries >= 10) {
+          clearInterval(state.overridePollTimer);
+        }
+      }, 2000);
+    }
+
+    window.patchBannerMini = async (id, btnEl) => {
+      const origText = btnEl ? btnEl.textContent : "";
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Checking…";
+      }
+      try {
+        const r = await api("/api/bannermini/patch", {
+          method: "POST",
+          body: JSON.stringify({ id }),
+        });
+        state.bannerMiniOverride = r.override;
+        renderOverrideBar();
+        if (state.currentArtist) renderArtist(state.currentArtist);
+        toast("Bannermini patch queued — worker will push to Discord within ~5s");
+        startOverrideStatusPoll(r.override.updatedAt);
+      } catch (e) {
+        toast(`Error: ${e.message}`);
+      } finally {
+        if (btnEl && btnEl.isConnected) {
+          btnEl.disabled = false;
+          btnEl.textContent = origText;
+        }
+      }
+    };
+
+    window.clearBannerMiniPin = async (btnEl) => {
+      if (btnEl) btnEl.disabled = true;
+      clearInterval(state.overridePollTimer);
+      try {
+        await api("/api/bannermini/clear", { method: "POST" });
+        state.bannerMiniOverride = null;
+        renderOverrideBar();
+        if (state.currentArtist) renderArtist(state.currentArtist);
+        toast("Bannermini pin cleared — returning to automatic pool");
+      } catch (e) {
+        toast(`Error: ${e.message}`);
+      } finally {
+        if (btnEl && btnEl.isConnected) btnEl.disabled = false;
+      }
+    };
+
+    Promise.all([loadStats(), loadBannerMiniStatus()]).then(loadList).catch((e) => toast(`Init error: ${e.message}`));
   </script>
 </body>
 </html>

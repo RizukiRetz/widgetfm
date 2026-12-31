@@ -50,7 +50,69 @@ import {
   type StatsFmTrackFields,
   type UserStats,
 } from "../sources/statsfm.js";
-import { normalizeArtistKey } from "../db.js";
+import {
+  clearBannerMiniOverride,
+  getBannerMiniOverride,
+  markBannerMiniOverrideApplied,
+  normalizeArtistKey,
+  type BannerMiniOverride,
+} from "../db.js";
+
+/** Wake-up check interval (5s) inside the 20s poll sleep for responsive manual bannermini patches. */
+const OVERRIDE_POLL_STEP_MS = 5_000;
+
+export function buildTrackLockKey(artist: string, track: string): string {
+  return `${normalizeArtistKey(artist)}::${normTitle(track)}`;
+}
+
+export type OverrideResolution =
+  | { action: "none" }
+  | {
+      action: "apply_new";
+      imageUrl: string;
+      trackKey: string;
+      trackLabel: string;
+      updatedAt: number;
+    }
+  | { action: "keep"; imageUrl: string; updatedAt: number; needsAck: boolean }
+  | { action: "expire"; updatedAt: number };
+
+/**
+ * Pure decision helper for manual `bannermini` overrides written by Local Web Admin:
+ *  - Pending (`lockedTrackKey === null`) → apply immediately & lock to current song.
+ *  - Locked to same song (Now Playing, Playing on Repeat, or Last Played) → keep pinned image.
+ *  - Song changed → expire override & return to automatic artist image pool selection.
+ */
+export function resolveBannerMiniOverride(
+  override: BannerMiniOverride | null,
+  currentTrackKey: string,
+  currentTrackLabel: string
+): OverrideResolution {
+  if (!override || !override.imageUrl) {
+    return { action: "none" };
+  }
+  if (!override.lockedTrackKey) {
+    return {
+      action: "apply_new",
+      imageUrl: override.imageUrl,
+      trackKey: currentTrackKey,
+      trackLabel: currentTrackLabel,
+      updatedAt: override.updatedAt,
+    };
+  }
+  if (override.lockedTrackKey === currentTrackKey) {
+    return {
+      action: "keep",
+      imageUrl: override.imageUrl,
+      updatedAt: override.updatedAt,
+      needsAck: override.appliedAt === null,
+    };
+  }
+  return {
+    action: "expire",
+    updatedAt: override.updatedAt,
+  };
+}
 
 /** Clock-skew margin (5s) when comparing stats.fm recent endTime against lastLiveTrack.seenAtMs. */
 export const STALE_RECENT_CLOCK_MARGIN_MS = 5_000;
@@ -292,6 +354,7 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
   let prevTrack = "";
   let cachedPool: string[] = [];
   let bannerMiniUrl: string | null = null;
+  let activeOverrideUpdatedAt: number | null = null;
 
   let prevNpCountKey = "";
   let cachedNpCount = "";
@@ -737,97 +800,209 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
         }
       }
 
-      // 7. Artist image (bannermini) — non-blocking DB lookup + background fetch (E6, §4.6)
+      // 7. Artist image (bannermini) — manual override (from Web Admin) OR non-blocking DB pool (E6, §4.6)
       const currentArtistKey = normalizeArtistKey(effectivePrimaryArtist);
       const currentDisplayKey = `${currentArtistKey}::${displayTrack}`;
+      const currentTrackLockKey = buildTrackLockKey(effectivePrimaryArtist, displayTrack);
+      const currentTrackLabel = `${displayTrack} — ${displayArtist}`;
       activeDisplayKey = currentDisplayKey;
+
+      let pendingOverrideMark: {
+        updatedAt: number;
+        trackKey: string;
+        trackLabel: string;
+      } | null = null;
 
       if (ARTIST_IMAGE_ENABLED) {
         const miniFallback = directCoverArt ?? AUDIODB_FALLBACK_URL;
         const artistChanged = currentArtistKey !== prevArtistKey;
         const trackChanged = displayTrack !== prevTrack;
 
-        if (artistChanged) {
-          const fast = await getCachedPoolFast(effectivePrimaryArtist);
-          cachedPool = fast.urls;
-          prevArtistKey = currentArtistKey;
-
-          if (cachedPool.length > 0) {
-            bannerMiniUrl = await pickWorkingUrl(cachedPool, null, miniFallback, "LS");
-          } else {
-            bannerMiniUrl = miniFallback;
-            if (directCoverArt) {
-              console.log(
-                "[LS] bannermini: no artist image → using Lanyard/Spotify cover art"
-              );
-            }
-          }
-
-          console.log(`[LS] New artist: ${effectivePrimaryArtist}`);
-          console.log(`[LS] bannermini: ${bannerMiniUrl}`);
-          if (bannerMiniUrl === miniFallback) warmUrl(bannerMiniUrl);
-
-          // E6: NEVER block PATCH on image scraping — run in background!
-          if (fast.needsFetch) {
-            const targetArtist = effectivePrimaryArtist;
-            const targetDisplayKey = currentDisplayKey;
-            fetchAndStorePool(targetArtist, "LS", {
-              spotifyArtistId: effectiveArtistSpId,
-              spotifyTrackId: effectiveSpId,
-            })
-              .then(async (urls) => {
-                if (urls.length === 0) return;
-                // Only update & re-PATCH if the same song is STILL playing!
-                if (activeDisplayKey !== targetDisplayKey || !lastSnapshot) {
-                  if (DEBUG) {
-                    console.log(
-                      `[LS] Background pool ready for '${targetArtist}' (${urls.length} imgs), track changed — saved to DB only`
-                    );
-                  }
-                  return;
-                }
-                cachedPool = urls;
-                const freshImg = await pickWorkingUrl(urls, bannerMiniUrl, null, "LS");
-                if (!freshImg || activeDisplayKey !== targetDisplayKey || !lastSnapshot) return;
-                bannerMiniUrl = freshImg;
-                sharedLsState.bannerMiniUrl = freshImg;
-                console.log(`[LS] bannermini (background ready): ${freshImg}`);
-
-                const seqBg = patcher.nextSeq();
-                const builtBg = buildListeningStatsDynamic({
-                  ...lastSnapshot,
-                  bannerMiniUrl: freshImg,
-                });
-                patcher.submit(seqBg, builtBg.fingerprint, builtBg.dynamic).catch(() => {});
-              })
-              .catch(() => {});
-          }
-        } else if (trackChanged) {
-          // Re-check 5-min DB/Map cache in case admin updated images recently (§10)
-          const fast = await getCachedPoolFast(effectivePrimaryArtist);
-          cachedPool = fast.urls;
-
-          if (cachedPool.length > 0) {
-            bannerMiniUrl = await pickWorkingUrl(
-              cachedPool,
-              bannerMiniUrl,
-              miniFallback,
-              "LS"
+        // Check Turso/DB for any manual bannermini override set from Local Web Admin
+        let manualOverride: BannerMiniOverride | null = null;
+        let overrideReadOk = true;
+        try {
+          manualOverride = await getBannerMiniOverride();
+        } catch (err) {
+          overrideReadOk = false;
+          if (DEBUG) {
+            console.warn(
+              `[LS] Failed to read bannermini override: ${(err as Error)?.message ?? err}`
             );
-          } else {
-            bannerMiniUrl = miniFallback;
-            if (directCoverArt) {
-              console.log(
-                "[LS] bannermini: no artist image → updated to Lanyard/Spotify cover art"
-              );
-            }
           }
-          console.log(`[LS] bannermini: ${bannerMiniUrl}`);
-          if (bannerMiniUrl === miniFallback) warmUrl(bannerMiniUrl);
-        } else if (cachedPool.length === 0 && miniFallback !== bannerMiniUrl) {
-          bannerMiniUrl = miniFallback;
-          console.log(`[LS] bannermini: cover art synced → ${bannerMiniUrl}`);
-          warmUrl(bannerMiniUrl);
+        }
+
+        const ov = overrideReadOk
+          ? resolveBannerMiniOverride(
+              manualOverride,
+              currentTrackLockKey,
+              currentTrackLabel
+            )
+          : ({ action: "none" } as const);
+
+        let usedManualOverride = false;
+        let overrideWasCleared = false;
+
+        if (ov.action === "expire") {
+          console.log(
+            `[LS] Manual bannermini override expired (track changed → ${currentTrackLabel})`
+          );
+          clearBannerMiniOverride(ov.updatedAt).catch(() => {});
+          activeOverrideUpdatedAt = null;
+        } else if (ov.action === "apply_new" || ov.action === "keep") {
+          const healthyOverrideUrl = await pickWorkingUrl(
+            [ov.imageUrl],
+            null,
+            null,
+            "LS-Override"
+          );
+          if (healthyOverrideUrl) {
+            usedManualOverride = true;
+            bannerMiniUrl = healthyOverrideUrl;
+            activeOverrideUpdatedAt = ov.updatedAt;
+
+            if (ov.action === "apply_new") {
+              pendingOverrideMark = {
+                updatedAt: ov.updatedAt,
+                trackKey: ov.trackKey,
+                trackLabel: ov.trackLabel,
+              };
+              console.log(
+                `[LS] bannermini (manual patch): ${bannerMiniUrl} [locked to: ${ov.trackLabel}]`
+              );
+            } else if (ov.needsAck) {
+              pendingOverrideMark = {
+                updatedAt: ov.updatedAt,
+                trackKey: currentTrackLockKey,
+                trackLabel: currentTrackLabel,
+              };
+            }
+
+            if (artistChanged) {
+              prevArtistKey = currentArtistKey;
+              const fast = await getCachedPoolFast(effectivePrimaryArtist);
+              cachedPool = fast.urls;
+              if (fast.needsFetch) {
+                fetchAndStorePool(effectivePrimaryArtist, "LS", {
+                  spotifyArtistId: effectiveArtistSpId,
+                  spotifyTrackId: effectiveSpId,
+                })
+                  .then((urls) => {
+                    if (urls.length > 0 && activeDisplayKey === currentDisplayKey) {
+                      cachedPool = urls;
+                    }
+                  })
+                  .catch(() => {});
+              }
+            }
+          } else {
+            console.warn(
+              `[LS] Manual bannermini URL unhealthy (${ov.imageUrl}) — falling back to automatic pool`
+            );
+            activeOverrideUpdatedAt = null;
+          }
+        } else if (overrideReadOk && activeOverrideUpdatedAt !== null) {
+          overrideWasCleared = true;
+          activeOverrideUpdatedAt = null;
+          console.log(
+            "[LS] Manual bannermini override cleared → returning to automatic pool"
+          );
+        }
+
+        if (!usedManualOverride) {
+          if (artistChanged) {
+            const fast = await getCachedPoolFast(effectivePrimaryArtist);
+            cachedPool = fast.urls;
+            prevArtistKey = currentArtistKey;
+
+            if (cachedPool.length > 0) {
+              bannerMiniUrl = await pickWorkingUrl(cachedPool, null, miniFallback, "LS");
+            } else {
+              bannerMiniUrl = miniFallback;
+              if (directCoverArt) {
+                console.log(
+                  "[LS] bannermini: no artist image → using Lanyard/Spotify cover art"
+                );
+              }
+            }
+
+            console.log(`[LS] New artist: ${effectivePrimaryArtist}`);
+            console.log(`[LS] bannermini: ${bannerMiniUrl}`);
+            if (bannerMiniUrl === miniFallback) warmUrl(bannerMiniUrl);
+
+            // E6: NEVER block PATCH on image scraping — run in background!
+            if (fast.needsFetch) {
+              const targetArtist = effectivePrimaryArtist;
+              const targetDisplayKey = currentDisplayKey;
+              fetchAndStorePool(targetArtist, "LS", {
+                spotifyArtistId: effectiveArtistSpId,
+                spotifyTrackId: effectiveSpId,
+              })
+                .then(async (urls) => {
+                  if (urls.length === 0) return;
+                  // Only update & re-PATCH if the same song is STILL playing and not manually pinned!
+                  if (
+                    activeDisplayKey !== targetDisplayKey ||
+                    !lastSnapshot ||
+                    activeOverrideUpdatedAt !== null
+                  ) {
+                    if (DEBUG) {
+                      console.log(
+                        `[LS] Background pool ready for '${targetArtist}' (${urls.length} imgs), track changed or pinned — saved to DB only`
+                      );
+                    }
+                    return;
+                  }
+                  cachedPool = urls;
+                  const freshImg = await pickWorkingUrl(urls, bannerMiniUrl, null, "LS");
+                  if (
+                    !freshImg ||
+                    activeDisplayKey !== targetDisplayKey ||
+                    !lastSnapshot ||
+                    activeOverrideUpdatedAt !== null
+                  ) {
+                    return;
+                  }
+                  bannerMiniUrl = freshImg;
+                  sharedLsState.bannerMiniUrl = freshImg;
+                  console.log(`[LS] bannermini (background ready): ${freshImg}`);
+
+                  const seqBg = patcher.nextSeq();
+                  const builtBg = buildListeningStatsDynamic({
+                    ...lastSnapshot,
+                    bannerMiniUrl: freshImg,
+                  });
+                  patcher.submit(seqBg, builtBg.fingerprint, builtBg.dynamic).catch(() => {});
+                })
+                .catch(() => {});
+            }
+          } else if (trackChanged || overrideWasCleared) {
+            // Re-check 5-min DB/Map cache in case admin updated images recently (§10)
+            const fast = await getCachedPoolFast(effectivePrimaryArtist);
+            cachedPool = fast.urls;
+
+            if (cachedPool.length > 0) {
+              bannerMiniUrl = await pickWorkingUrl(
+                cachedPool,
+                bannerMiniUrl,
+                miniFallback,
+                "LS"
+              );
+            } else {
+              bannerMiniUrl = miniFallback;
+              if (directCoverArt) {
+                console.log(
+                  "[LS] bannermini: no artist image → updated to Lanyard/Spotify cover art"
+                );
+              }
+            }
+            console.log(`[LS] bannermini: ${bannerMiniUrl}`);
+            if (bannerMiniUrl === miniFallback) warmUrl(bannerMiniUrl);
+          } else if (cachedPool.length === 0 && miniFallback !== bannerMiniUrl) {
+            bannerMiniUrl = miniFallback;
+            console.log(`[LS] bannermini: cover art synced → ${bannerMiniUrl}`);
+            warmUrl(bannerMiniUrl);
+          }
         }
 
         prevTrack = displayTrack;
@@ -869,11 +1044,46 @@ export async function runListeningStatsLoop(signal: AbortSignal): Promise<void> 
       }
 
       await patcher.submit(seq, fingerprint, dynamic);
+
+      if (pendingOverrideMark) {
+        const acked = patcher.getLastAckedFingerprint() === fingerprint;
+        await markBannerMiniOverrideApplied(
+          pendingOverrideMark.updatedAt,
+          pendingOverrideMark.trackKey,
+          pendingOverrideMark.trackLabel,
+          acked
+        ).catch(() => {});
+      }
     } catch (err) {
       console.error(`[LS] ERROR: ${(err as Error)?.message ?? err}`);
     }
 
-    await sleep(LS_FAST_INTERVAL_MS);
+    // Sleep LS_FAST_INTERVAL_MS in 5s slices so manual bannermini patches from Local Web Admin
+    // wake the loop early (~1–5s) without extra Lanyard/Spotify/stats.fm calls while idle.
+    const sleepUntil = Date.now() + LS_FAST_INTERVAL_MS;
+    while (!signal.aborted) {
+      const remaining = sleepUntil - Date.now();
+      if (remaining <= 0) break;
+      await sleep(Math.min(OVERRIDE_POLL_STEP_MS, remaining));
+      if (signal.aborted || Date.now() >= sleepUntil) break;
+      if (!ARTIST_IMAGE_ENABLED) continue;
+      try {
+        const ovCheck = await getBannerMiniOverride();
+        const hasNewPatch = Boolean(
+          ovCheck &&
+            (!ovCheck.lockedTrackKey || ovCheck.updatedAt !== activeOverrideUpdatedAt)
+        );
+        const wasCleared = !ovCheck && activeOverrideUpdatedAt !== null;
+        if (hasNewPatch || wasCleared) {
+          if (DEBUG) {
+            console.log("[LS] Waking early for manual bannermini override change");
+          }
+          break;
+        }
+      } catch {
+        // ignore transient DB hiccup during sleep slice
+      }
+    }
   }
 
   patcher.dispose();

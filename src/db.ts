@@ -90,6 +90,15 @@ export async function initDb(): Promise<void> {
         statsfm_track_id  INTEGER NOT NULL,
         updated_at        INTEGER NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS widget_overrides (
+        key                 TEXT PRIMARY KEY,
+        artist_key          TEXT NOT NULL,
+        image_url           TEXT NOT NULL,
+        locked_track_key    TEXT,
+        locked_track_label  TEXT,
+        updated_at          INTEGER NOT NULL,
+        applied_at          INTEGER
+      )`,
     ],
     "write"
   );
@@ -148,4 +157,120 @@ export async function upsertTrackIdMap(
             updated_at = excluded.updated_at`,
     args: [spotifyTrackId, statsfmTrackId, now],
   });
+}
+
+// ── Manual Widget Overrides (Local Web Admin ↔ Fly.io Worker sync) ──────────
+export interface BannerMiniOverride {
+  artistKey: string;
+  imageUrl: string;
+  lockedTrackKey: string | null;
+  lockedTrackLabel: string | null;
+  updatedAt: number;
+  appliedAt: number | null;
+}
+
+const BANNERMINI_OVERRIDE_KEY = "bannermini";
+
+export async function getBannerMiniOverride(): Promise<BannerMiniOverride | null> {
+  const db = getDb();
+  const res = await db.execute({
+    sql: `SELECT artist_key, image_url, locked_track_key, locked_track_label, updated_at, applied_at
+          FROM widget_overrides
+          WHERE key = ? LIMIT 1`,
+    args: [BANNERMINI_OVERRIDE_KEY],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  const imageUrl = String(row.image_url ?? "").trim();
+  if (!imageUrl) return null;
+  return {
+    artistKey: String(row.artist_key ?? ""),
+    imageUrl,
+    lockedTrackKey: row.locked_track_key ? String(row.locked_track_key) : null,
+    lockedTrackLabel: row.locked_track_label ? String(row.locked_track_label) : null,
+    updatedAt: Number(row.updated_at ?? 0),
+    appliedAt: row.applied_at !== null && row.applied_at !== undefined ? Number(row.applied_at) : null,
+  };
+}
+
+export async function setBannerMiniOverride(
+  artistKey: string,
+  imageUrl: string
+): Promise<BannerMiniOverride> {
+  const db = getDb();
+  const cleanKey = normalizeArtistKey(artistKey);
+  const cleanUrl = imageUrl.trim();
+  const updatedAt = Date.now();
+  await db.execute({
+    sql: `INSERT INTO widget_overrides
+          (key, artist_key, image_url, locked_track_key, locked_track_label, updated_at, applied_at)
+          VALUES (?, ?, ?, NULL, NULL, ?, NULL)
+          ON CONFLICT(key) DO UPDATE SET
+            artist_key = excluded.artist_key,
+            image_url = excluded.image_url,
+            locked_track_key = NULL,
+            locked_track_label = NULL,
+            updated_at = excluded.updated_at,
+            applied_at = NULL`,
+    args: [BANNERMINI_OVERRIDE_KEY, cleanKey, cleanUrl, updatedAt],
+  });
+  return {
+    artistKey: cleanKey,
+    imageUrl: cleanUrl,
+    lockedTrackKey: null,
+    lockedTrackLabel: null,
+    updatedAt,
+    appliedAt: null,
+  };
+}
+
+/**
+ * Atomically lock an override to the currently active track and (when Discord ACKed 2xx)
+ * mark `applied_at`. Guarded by `updated_at = ?` so a newer patch written by Web Admin is
+ * never overwritten.
+ */
+export async function markBannerMiniOverrideApplied(
+  expectedUpdatedAt: number,
+  lockedTrackKey: string,
+  lockedTrackLabel: string,
+  isAcked = true
+): Promise<boolean> {
+  const db = getDb();
+  const appliedAt = isAcked ? Date.now() : null;
+  const res = await db.execute({
+    sql: `UPDATE widget_overrides
+          SET locked_track_key = ?,
+              locked_track_label = ?,
+              applied_at = COALESCE(?, applied_at)
+          WHERE key = ? AND updated_at = ?`,
+    args: [
+      lockedTrackKey,
+      lockedTrackLabel,
+      appliedAt,
+      BANNERMINI_OVERRIDE_KEY,
+      expectedUpdatedAt,
+    ],
+  });
+  return (res.rowsAffected ?? 0) > 0;
+}
+
+/**
+ * Clear the manual bannermini override. When `expectedUpdatedAt` is supplied,
+ * deletes atomically only if no newer override has replaced it.
+ */
+export async function clearBannerMiniOverride(
+  expectedUpdatedAt?: number
+): Promise<void> {
+  const db = getDb();
+  if (expectedUpdatedAt !== undefined) {
+    await db.execute({
+      sql: `DELETE FROM widget_overrides WHERE key = ? AND updated_at = ?`,
+      args: [BANNERMINI_OVERRIDE_KEY, expectedUpdatedAt],
+    });
+  } else {
+    await db.execute({
+      sql: `DELETE FROM widget_overrides WHERE key = ?`,
+      args: [BANNERMINI_OVERRIDE_KEY],
+    });
+  }
 }
